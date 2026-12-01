@@ -104,7 +104,10 @@ class ReadTools:
         reg = await self._guard(self.ha.registry())
         if not label:
             used = Counter(x for e, ls in reg.entity_labels.items() if e in states for x in ls)
-            rows = [f"- {tx.clean(n, 80)} (id {tx.clean(i, 60)}): {used[i]} visible entities" for i, n in sorted(reg.labels.items(), key=lambda kv: kv[1].lower())]
+            shown_dev = {reg.entity_device[e] for e in states if e in reg.entity_device}  # a device counts only through a visible entity
+            on_dev = Counter(x for d, ls in reg.device_labels.items() if d in shown_dev for x in ls)
+            on_area = Counter(x for ls in reg.area_labels.values() for x in ls)
+            rows = [f"- {tx.clean(n, 80)} (id {tx.clean(i, 60)}): {used[i]} visible entities, {on_dev[i]} devices, {on_area[i]} areas" for i, n in sorted(reg.labels.items(), key=lambda kv: kv[1].lower())]
             return "\n".join([f"{len(reg.labels)} labels.", *rows]) if rows else "No labels."
         ids = [i for i, n in reg.labels.items() if label in (i.casefold(), n.casefold())]
         if not ids:
@@ -317,7 +320,10 @@ class ReadTools:
             return none
         config = await self._guard(self.ha.config_item(kind, cid))
         known = await self._all_domains()  # every domain Home Assistant has, so a hidden domain's ids are still recognised
-        if config is None or definition_problem(config, lambda t: self.policy.mentions_hidden(t, known)):
+        problem = definition_problem(config, lambda t: self.policy.mentions_hidden(t, known)) if config is not None else "missing"
+        if problem == "templates":  # the script is visible, so saying why it is not shown reveals nothing about what is hidden
+            return "Not shown: this script contains templates, which this connector does not display."
+        if problem:
             return none
         text = json.dumps(config, ensure_ascii=True, indent=1)
         return f"definition of {eid}:\n" + (text if len(text) <= MAX_JSON_CHARS else text[:MAX_JSON_CHARS] + "\n[truncated]")

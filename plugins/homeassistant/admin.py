@@ -105,7 +105,10 @@ class AdminTools:
         backups = [b for b in backups if isinstance(b, dict)] if isinstance(backups, list) else []
         backups.sort(key=lambda b: str(b.get("date", "")), reverse=True)
         cap = self.ctx.config.max_results
-        size = lambda b: f"{b['size'] / 1_000_000:.1f} MB" if isinstance(b.get("size"), (int, float)) and not isinstance(b.get("size"), bool) else "?"  # noqa: E731
+        def size(b: dict) -> str:  # newer Home Assistant gives the size per backup location, older the size alone
+            agents = b.get("agents") if isinstance(b.get("agents"), dict) else {}
+            sizes = [v for v in [b.get("size"), *(a.get("size") for a in agents.values() if isinstance(a, dict))] if isinstance(v, (int, float)) and not isinstance(v, bool)]
+            return f"{max(sizes) / 1_000_000:.1f} MB" if sizes else "?"
         return "\n".join([f"{len(backups)} backups" + (f" (showing {cap})." if len(backups) > cap else "."),
                           *(f"- {tx.clean(b.get('date', ''), 40)} | {tx.clean(b.get('name', ''), 80)} | {size(b)} | id {tx.clean(b.get('backup_id') or b.get('slug') or '', 40)}" for b in backups[:cap])])
 

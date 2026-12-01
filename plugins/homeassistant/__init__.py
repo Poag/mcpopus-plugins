@@ -287,6 +287,7 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, Plugin):
             "Automations Claude may trigger or switch: " + (f"category {tx.clean(cfg.claude_category, 80)}" if cfg.claude_category else "no category set (claude_category is empty)")
             + (f" plus {len(cfg.write_entity_allowlist)} write pattern(s)" if cfg.write_entity_allowlist else "") + ". Only if the owner ticked the automation tools under Policy.",
         ]
+        lines += await self._service_list_notes()
         if cfg.claude_category:
             try:
                 reg = await self.ha.registry()
@@ -434,7 +435,7 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, Plugin):
         known = frozenset(domain_of(s["entity_id"]) for s in await self._guard(self.ha.states()))
         kept = []
         for r in rows:
-            name, message = str(r.get("name", "")), str(r.get("message", ""))
+            name, message = str(r.get("name", "")), str(r.get("message") or r.get("state") or "")  # a plain state change has a state, not a message
             other = r.get("entity_id")
             if isinstance(other, str) and other.lower() != eid:
                 continue  # only the entity that was asked for
@@ -483,7 +484,8 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, Plugin):
         if not allowed and not own:
             return "No services are allowed. This connector cannot call services."
         known = await self._guard(self.ha.services())
-        lines = [f"{len(allowed)} allowed service(s). Entities call_service may act on: " + (", ".join(cfg.write_entity_allowlist) if cfg.write_entity_allowlist else "none") + "."]
+        notes = await self._service_list_notes()
+        lines = [*notes, f"{len(allowed)} allowed service(s). Entities call_service may act on: " + (", ".join(cfg.write_entity_allowlist) if cfg.write_entity_allowlist else "none") + "."]
         for s in allowed:
             d, name = s.split(".", 1)
             desc = known.get(d, {}).get(name)
@@ -495,6 +497,16 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, Plugin):
         if own:
             lines.append(f"Also, because allow_own_helpers is on: {', '.join(own)} on entities named input_boolean.{cfg.claude_prefix}* (the helpers Claude creates). These need no entry in the lists.")
         return "\n".join(lines)
+
+    async def _service_list_notes(self) -> list[str]:
+        """Entries of allowed_services that are really entity ids (an easy mistake: both look like word.word). They allow nothing."""
+        cfg = self.ctx.config
+        try:
+            states = await self._visible_states_guarded()
+        except ToolError:
+            return []
+        return [f"Warning: allowed_services has {s}, which is an entity id, not a service, so it allows nothing. Entities go in write_entity_allowlist; remove it from allowed_services."
+                for s in cfg.allowed_services if s in states]
 
     # ---------------------------------------------------------------- write
     # Off twice over: the host serves a write tool only when the owner ticks it by name, and even then allowed_services and

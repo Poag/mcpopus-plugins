@@ -3,6 +3,24 @@
 Dated entries. "Verified" means the source named was read on the date given. Anything not verified is under "Unverified" and is written
 so that it is easy to change. The host's own log is `docs/BUILD_LOG.md` in the mcpopus repository.
 
+## 2026-12-01: homeassistant 0.11.1 (first live run of the breadth tools: four fixes)
+
+A read-only run of checklist 10i against the real Home Assistant (2026.11.3, plugin 0.11.0) worked for overview, floors, labels, devices, helpers, todo, dashboards, blueprints, updates, traces (list and steps), statistics, system health, integrations, error log and config check; `render_template` was refused as designed. It showed four things the fake had not:
+
+- **Logbook entries looked blank.** Home Assistant gives a plain state change a `state`, not a `message`. The tool now shows `message`, else `state`.
+- **Backup sizes showed `?`.** Newer Home Assistant gives the size per backup location (`agents`). The largest of those, or the old `size`, is shown.
+- **Label counts ignored devices.** A label on seven devices showed "0 visible entities". `list_labels` now says "N visible entities, N devices, N areas"; a device counts only through a visible entity.
+- **An entity id in `allowed_services`** (here `input_boolean.claude_doorbell_chime`, which looks like a service) was shown as "not offered by Home Assistant" with no explanation. `list_services` and `status` now warn that it allows nothing and belongs in `write_entity_allowlist`.
+- A script that is shown but whose definition contains templates now says so, instead of the generic "No definition available". It is only said for a visible script, so it reveals nothing about hidden entities; a script naming a hidden entity still gets the generic answer.
+
+### Verified
+
+5 tests in `tests/test_homeassistant_livefixes.py`; 10 mutation checks, all caught.
+
+### Not verified
+
+The write and admin tools (checklists 10j and 10k) have not been run live. `get_calendar_events` and `get_script_definition` for the AdGuard script were not confirmed on the real home (the calendar id used did not exist; the script's content is unknown, most likely templates).
+
 ## 2026-12-01: homeassistant 0.11.0 (breadth, part 3: administrator tools)
 
 Design section 9f. Nine tools, all tier admin: off until the owner ticks each by name, and each needs the token's user to be an administrator.
