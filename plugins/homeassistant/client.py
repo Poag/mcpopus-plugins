@@ -239,9 +239,11 @@ class HomeAssistant:
         data = await self._request("GET", f"/api/states/{quote(entity_id, safe='')}", missing_ok=True)
         return data if isinstance(data, dict) else None
 
-    async def call_service(self, domain: str, service: str, body: dict[str, Any]) -> list[dict[str, Any]]:
-        """POST one service call. The caller has already validated domain, service and body against the policy."""
-        data = await self._request("POST", f"/api/services/{quote(domain, safe='')}/{quote(service, safe='')}", body=body)
+    async def call_service(self, domain: str, service: str, body: dict[str, Any], *, admin: bool = False) -> list[dict[str, Any]]:
+        """POST one service call. The caller has already validated domain, service and body against the policy.
+
+        admin marks services only an administrator may call (restart, reload): a refusal pauses admin calls instead of the whole connector."""
+        data = await self._request("POST", f"/api/services/{quote(domain, safe='')}/{quote(service, safe='')}", body=body, admin=admin)
         self._states = None  # the cached entity list is now stale
         return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
 
@@ -455,6 +457,11 @@ class HomeAssistant:
         await self._request("DELETE", f"/api/config/{kind}/config/{quote(config_id, safe='')}", admin=True,
                             bad_request=f"Home Assistant could not remove that {kind} (it may no longer exist).")
         self._states = None
+
+    async def check_config(self) -> dict[str, Any]:
+        """Home Assistant's own configuration check (administrator-only)."""
+        data = await self._request("POST", "/api/config/core/check_config", body={}, admin=True)
+        return data if isinstance(data, dict) else {}
 
     async def calendar_events(self, entity_id: str, start_iso: str, end_iso: str) -> list[dict[str, Any]]:
         data = await self._get_json(f"/api/calendars/{quote(entity_id, safe='')}", {"start": start_iso, "end": end_iso}, missing_ok=True)

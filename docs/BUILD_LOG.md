@@ -3,6 +3,31 @@
 Dated entries. "Verified" means the source named was read on the date given. Anything not verified is under "Unverified" and is written
 so that it is easy to change. The host's own log is `docs/BUILD_LOG.md` in the mcpopus repository.
 
+## 2026-12-01: homeassistant 0.11.0 (breadth, part 3: administrator tools)
+
+Design section 9f. Nine tools, all tier admin: off until the owner ticks each by name, and each needs the token's user to be an administrator.
+
+### Added
+
+`get_system_health`, `list_integrations`, `get_error_log`, `check_config`, `reload` (a fixed list: automation, script, scene, input_boolean, core_config), `list_backups`, `create_backup`, `install_update` and `restart_home_assistant`.
+
+### Decisions
+
+- No tool takes a free-form service, path or command. `reload` looks its argument up in a fixed table.
+- `install_update` needs the same two lists as any write (`update.install` in `allowed_services`, the entity on `write_entity_allowlist`), a visible entity, and an update actually offered. A backup is taken first unless the caller says otherwise.
+- `restart_home_assistant` needs `confirm: true` and runs Home Assistant's own configuration check first, refusing if it fails. The parameter's type is wider than a boolean on purpose: the MCP layer would otherwise turn `"yes"` or `1` into `true` and the confirmation would mean nothing (found by a test). `install_update`'s `backup` has the same type for the same reason.
+- `get_error_log` drops any line that names an entity the policy hides and blanks anything that looks like a bearer token, `api_key=`, `token=` or password. `get_system_health` withholds a failure reason that names a hidden entity.
+- Administrator refusals (a REST service or a WebSocket command) pause only admin calls for 60 seconds; reads keep working. `call_service` in the client gained an `admin` flag for this.
+- Restoring and deleting backups, files, YAML, add-ons and integration changes are not offered (design 9f, "Not offered").
+
+### Verified
+
+19 tests in `tests/test_homeassistant_admin.py`; 17 mutation checks (two survivors found and covered by a new test: the administrator flag on restart and on backup creation).
+
+### Not verified
+
+On the real Home Assistant (checklist 10k): the `config_entries/get`, `backup/info` and `backup/generate` command shapes, and the config check endpoint.
+
 ## 2026-12-01: homeassistant 0.10.0 (breadth, part 2: scripts, scenes, labels and bulk_control)
 
 Design section 9f. All new tools are off until the owner ticks them by name.

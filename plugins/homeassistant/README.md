@@ -12,6 +12,8 @@ From 0.9.0 it also reads devices, floors, labels, helpers, todo lists, calendars
 
 From 0.10.0 Claude can also save, run and delete its own scripts and scenes (ids and label names start with the owner's prefix, and each run is checked again against the owner's lists), make up to ten checked calls at once with `bulk_control`, and create labels. All of these are off until ticked by name.
 
+From 0.11.0 nine administrator tools (system health, integrations, error log, config check, reload, backups, update install, restart) are available, each off until ticked and each doing one narrow, fixed thing.
+
 Automations can be listed, triggered (conditions respected), enabled and disabled when they are in a Home Assistant category the owner names.
 
 If the token's user is an administrator (use a dedicated one, marked local access only in Home Assistant) it can also read automation definitions and create, replace or delete automations whose id starts with a prefix (default `claude_`), within a strict subset and starting disabled.

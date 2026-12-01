@@ -758,6 +758,20 @@ Tick `save_script`, `run_script`, `save_scene`, `activate_scene`, `bulk_control`
 
 If a save is accepted by the plugin but Home Assistant answers with an error, note the message: the shape sent to the config API is the thing to check.
 
+## 10k. Acceptance checklist for the administrator tools (Alex, against the real Home Assistant)
+
+Tick the nine tools of 9f (0.11.0) under Policy, one run at a time if you prefer. The token's user must be an administrator. Do not run step 9 unless you are ready for Home Assistant to restart.
+
+1. `get_system_health`: your version, state RUNNING, the number of entries, and the integrations that currently fail (check against Settings, Devices and services).
+2. `list_integrations` with and without a domain (for example `hue`).
+3. `get_error_log`: recent lines; none that name a lock or a person; no token-looking text.
+4. `check_config`: "The configuration is valid." (Developer tools, YAML shows the same.)
+5. `reload` with `script`, then `automation`: no error, and the Home Assistant log shows the reload. `reload` with `restart`: refused with the list of allowed values.
+6. `list_backups`, then `create_backup`; the new backup appears in Settings, System, Backups after a few minutes.
+7. `install_update` for an update you want (if one is offered), with `update.install` in `allowed_services` and the entity on the write list. Without either, it refuses.
+8. With a non-administrator token: every tool above refuses with the administrator message, and `status` still works.
+9. `restart_home_assistant` without `confirm`: refused. With `confirm: true`: Home Assistant restarts.
+
 ## 11. Live check results
 
 10 November 2026, plugin 0.4.x on Alex's host, definition tools, by the 12-step prompt: steps 1 to 7 and 9 to 11 passed (read a definition, create, read back, update, delete, the prefix rule, clean-up).

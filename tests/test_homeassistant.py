@@ -43,7 +43,9 @@ CORE_READ_TOOLS = ["get_automation_definition", "get_entity", "get_history", "ge
 BREADTH_READ_TOOLS = ["get_automation_traces", "get_calendar_events", "get_dashboard", "get_device", "get_overview", "get_script_definition", "get_statistics", "list_blueprints",
                       "list_dashboards", "list_devices", "list_floors", "list_helpers", "list_labels", "list_todo_items", "list_updates", "render_template"]  # design 9f, 0.9.0
 NEW_WRITE_TIERS = {"save_script": "write", "run_script": "write", "delete_script": "admin", "save_scene": "write", "activate_scene": "write", "delete_scene": "admin",
-                   "bulk_control": "write", "save_label": "write", "delete_label": "admin"}  # design 9f, 0.10.0
+                   "bulk_control": "write", "save_label": "write", "delete_label": "admin",  # design 9f, 0.10.0
+                   "get_system_health": "admin", "list_integrations": "admin", "get_error_log": "admin", "check_config": "admin", "reload": "admin", "list_backups": "admin",
+                   "create_backup": "admin", "install_update": "admin", "restart_home_assistant": "admin"}  # 0.11.0
 READ_TOOLS = sorted(CORE_READ_TOOLS + BREADTH_READ_TOOLS)
 DENIED = ["lock.front_door", "alarm_control_panel.house", "camera.driveway", "person.alex", "device_tracker.phone", "notify.mobile_app_alex", "sensor.secret_meter"]
 
@@ -53,7 +55,7 @@ async def test_only_read_tools_are_served_by_default(ha, tmp_path):
         assert sorted(t.name for t in (await c.list_tools()).tools) == READ_TOOLS
         assert {m.name: m.tier for m in lp.declared if m.kind == "tool" and m.tier != "read"} == {"call_service": "write", "trigger_automation": "write", "set_automation_enabled": "write", "save_automation": "write", "delete_automation": "admin", "create_helper": "write",
                                                                                                                   **NEW_WRITE_TIERS}
-        assert {m.name for m in lp.declared if m.kind == "tool" and not m.untrusted} == {"status", "delete_automation", "create_helper", "delete_script", "delete_scene", "delete_label"}  # the only tools whose text is entirely our own
+        assert {m.name for m in lp.declared if m.kind == "tool" and not m.untrusted} == {"status", "delete_automation", "create_helper", "delete_script", "delete_scene", "delete_label", "reload", "create_backup", "restart_home_assistant"}  # the only tools whose text is entirely our own
         err, text = await call(c, "call_service", {"domain": "light", "service": "turn_on"})
         assert err and "Unknown tool" in text
 

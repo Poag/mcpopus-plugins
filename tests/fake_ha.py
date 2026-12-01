@@ -146,6 +146,9 @@ class FakeHA:
         self.calendar_events: dict[str, list[dict]] = {}
         self.item_configs: dict[str, dict[str, dict]] = {"script": {}, "scene": {}}
         self.item_saved: list[tuple[str, dict]] = []
+        self.check_calls = 0
+        self.check_open = False  # let a non-administrator pass the config check, to test the refusal of the service itself
+        self.check_result: dict = {"result": "valid", "errors": None}
         self.template_calls: list[str] = []
         self.template_result = "rendered"
         self.error_log_text = "log"
@@ -161,7 +164,7 @@ class FakeHA:
             Route("/api/services", self._services), Route("/api/services/{d}/{s}", self._call, methods=["POST"]),
             Route("/api/template", self._template, methods=["POST"]), Route("/api/events/{e}", self._event, methods=["POST"]),
             Route("/api/config/automation/config/{cid}", self._autocfg, methods=["GET", "POST", "DELETE"]),
-            Route("/api/error_log", self._errlog), Route("/api/calendars/{eid}", self._calendar),
+            Route("/api/error_log", self._errlog), Route("/api/calendars/{eid}", self._calendar), Route("/api/config/core/check_config", self._check, methods=["POST"]),
             Route("/api/config/script/config/{cid}", self._itemcfg, methods=["GET", "POST", "DELETE"], name="script"),
             Route("/api/config/scene/config/{cid}", self._itemcfg, methods=["GET", "POST", "DELETE"], name="scene"),
             WebSocketRoute("/api/websocket", self._ws)])
@@ -223,6 +226,10 @@ class FakeHA:
             return g
         body = await r.json()
         d, sv = r.path_params["d"], r.path_params["s"]
+        if (d, sv) in {("homeassistant", "restart"), ("homeassistant", "reload_core_config"), ("automation", "reload"), ("script", "reload"), ("scene", "reload"),
+                       ("input_boolean", "reload")} and not self.token_is_admin:
+            self.auth_failures += 1
+            return JSONResponse({"message": "401: Unauthorized"}, status_code=401)
         self.service_calls.append((d, sv, body))
         if self.call_delay:
             await asyncio.sleep(self.call_delay)
@@ -250,6 +257,12 @@ class FakeHA:
             return g
         self.template_calls.append((await r.json()).get("template", ""))
         return PlainTextResponse(self.template_result)
+
+    async def _check(self, r):
+        if (g := await self._gate(r, admin=not self.check_open)) is not None:
+            return g
+        self.check_calls += 1
+        return JSONResponse(self.check_result)
 
     async def _calendar(self, r):
         if (g := await self._gate(r)) is not None:
