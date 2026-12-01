@@ -3,6 +3,26 @@
 Dated entries. "Verified" means the source named was read on the date given. Anything not verified is under "Unverified" and is written
 so that it is easy to change. The host's own log is `docs/BUILD_LOG.md` in the mcpopus repository.
 
+## 2026-11-28: dockhand 0.1.0 (first build)
+
+DESIGN-dockhand.md. Verified on this date: the Dockhand manual (https://dockhand.pro/manual/, one page: API reference, authentication, the synchronous `Accept: application/json` mode, `/api/docs`
+behind `FEAT_API_DOCS`) and the reference data (pinned OpenAPI document, API 1.0.59; a table of 393 tool-to-endpoint entries; the read/write sets; the list of omitted operations).
+The plugin is 393 tools generated from that data by `tools/gen_dockhand_ops.py` into `operations.json` (read 151, write 139, admin 103) plus six helpers, built into one class at setup.
+Tests (`tests/test_dockhand.py`, a fake Dockhand over real HTTP): 22; they cover the tier counts and that no DELETE or exec tool is readable, only read tools served by default, all 399 tools enabled with
+schemas, token and session auth with renewal, a refused credential pausing calls, environment default and allow list (query and body), path escapes checked on the wire, synchronous jobs, event streams, tar and
+multipart uploads, binary replies and the size limits, cleaned error text, and the helpers. Mutation checks: quoting `/` in a path segment and switching the environment allow list off each made tests fail.
+
+### Decisions
+
+- Generate the tools from the pinned spec rather than write 393 wrappers; the generator is a script run by a person and `operations.json` is committed and reviewed.
+- Argument names follow the Dockhand API.
+- `check_api_drift` asks the configured Dockhand for `/api/docs`; the plugin makes no request to anywhere else.
+- The 30 operations left out (self-update, browser login flows, event streams, binary icon upload, Hawser connect) are listed in the design, section 9.
+
+### Unverified
+
+Everything against a real Dockhand (design, section 11): the synchronous header on every endpoint, event-stream shapes, Enterprise edition behaviour, Hawser environments, and how a client copes with 399 tool schemas.
+
 ## 2026-11-16: swarmui 0.1.5 (the image message: accept more shapes, log the names of the others)
 
 DESIGN-swarmui.md section 15.2. The owner's SwarmUI log showed the generation finishing normally while the plugin reported `lost`, also with a warm model inside the wait, so the stream ended after the image and the plugin did not recognise the image message.

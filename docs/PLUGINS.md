@@ -11,6 +11,7 @@ set each one up. Install steps are common to all: **Plugins**, **Fetch**, **Inst
 | `obsidian` | see `plugins/obsidian/plugin.toml` | read, search, list, tags, metadata, list_bases, read_base, query_base (read); write, edit, move (write); delete (admin) | [DESIGN.md](DESIGN.md), [DESIGN-bases.md](DESIGN-bases.md) | [GUIDE_CLAUDE.md](GUIDE_CLAUDE.md) |
 | `homeassistant` | see `plugins/homeassistant/plugin.toml` | status, search, get entity, get states, history, logbook, areas, services (read); call_service, trigger_automation, set_automation_enabled, save_automation, create_helper (write); delete_automation (admin); list_automations, get_automation_definition (read) | [DESIGN-homeassistant.md](DESIGN-homeassistant.md) | section 10 of the design |
 | `swarmui` | see `plugins/swarmui/plugin.toml` | status, models, LoRAs, describe, parameters, images, job status (read); generate, cancel (write) | [DESIGN-swarmui.md](DESIGN-swarmui.md) | section 12 of the design |
+| `dockhand` | see `plugins/dockhand/plugin.toml` | 151 read (lists, gets), 139 write (start, stop, create, deploy, pull, scan, backup, restore), 103 admin (deletes, prune, exec and container files, users, roles, auth providers, settings, secrets); 6 helpers | [DESIGN-dockhand.md](DESIGN-dockhand.md) | [plugins/dockhand/README.md](../plugins/dockhand/README.md) |
 
 ## Packages (host 0.3.0 and later)
 
@@ -45,3 +46,6 @@ settings only if the owner lists them. Use a dedicated SwarmUI user with a limit
 can do more than the connector needs. Generation and cancel are write tools, off until ticked by name. Claude cannot see the images (the
 host returns text only): results give paths and links. Live progress needs `wsproto`, which the plugin lists in its `requirements`; without it generation still works.
 
+## dockhand
+
+Full control of a Dockhand server (the Docker and Podman fleet manager): 393 tools, one per API operation, in read, write and admin tiers, plus 6 helpers. Only read tools are served until the owner ticks the others by name. Needs the server address and an API token (or a username and password). Set-up and tool tiers: [plugins/dockhand/README.md](../plugins/dockhand/README.md); design and what is unverified: [DESIGN-dockhand.md](DESIGN-dockhand.md).
