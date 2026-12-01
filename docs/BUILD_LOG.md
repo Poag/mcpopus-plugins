@@ -3,6 +3,33 @@
 Dated entries. "Verified" means the source named was read on the date given. Anything not verified is under "Unverified" and is written
 so that it is easy to change. The host's own log is `docs/BUILD_LOG.md` in the mcpopus repository.
 
+## 2026-12-01: homeassistant 0.9.0 (breadth, part 1: read tools for the rest of the home)
+
+Alex asked for the plugin to cover as much of Home Assistant as other full-featured connectors do. Plan and rules: design section 9f (tools added in three releases, what is deliberately not offered and why).
+
+### Added (all read tier, all behind the visibility policy)
+
+`get_overview`, `list_floors`, `list_labels`, `list_devices`, `get_device`, `list_helpers`, `list_todo_items`, `get_calendar_events`, `get_statistics`, `get_automation_traces`,
+`get_script_definition`, `list_dashboards`, `get_dashboard`, `list_blueprints`, `render_template`, `list_updates`. Todo items and calendar events are changed with `call_service`.
+
+### Decisions
+
+- A device, label or area is named only through a visible entity: a device with no visible entity is "No such device." Counts never include hidden entities.
+- Traces, dashboards and scripts are withheld whole when they name an entity the policy hides (the same test as the definition tools, using every domain Home Assistant has, so a hidden domain's ids are still recognised).
+- `render_template` refuses unless `entity_allowlist`, `entity_denylist` and `domain_denylist` are all empty, because a template can read what they hide. The default `domain_denylist` is not empty, so it is off until the owner clears it.
+- Trace commands need an administrator; a refusal pauses admin calls for 60 seconds, as for the definition tools.
+
+### Changed
+
+New `reads.py` (a mixin), a generic WebSocket runner and config-item REST calls in `client.py`, floors, labels and device data in the registry (two more optional registry commands), fake Home Assistant with data-driven WebSocket handlers, calendar, script and scene config routes. Version 0.9.0.
+
+### Verified
+
+17 tests in `tests/test_homeassistant_breadth_reads.py`; 15 mutation checks (one survivor, a redundant layer: a hidden automation's id is read from its visible state only, so removing the visibility test changes nothing). The base suite still passes.
+
+### Not verified
+
+On the real Home Assistant (checklist 10i): the exact shapes of the trace, statistics, dashboard, todo and blueprint replies were written from Home Assistant's documented commands and are not yet seen live.
 ## 2026-11-28: dockhand 0.1.0 (first build)
 
 DESIGN-dockhand.md. Verified on this date: the Dockhand manual (https://dockhand.pro/manual/, one page: API reference, authentication, the synchronous `Accept: application/json` mode, `/api/docs`

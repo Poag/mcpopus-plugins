@@ -39,7 +39,10 @@ def body(text: str) -> str:
     return m.group(1) if m else text
 
 
-READ_TOOLS = ["get_automation_definition", "get_entity", "get_history", "get_logbook", "get_states", "list_areas", "list_automations", "list_services", "search_entities", "status"]
+CORE_READ_TOOLS = ["get_automation_definition", "get_entity", "get_history", "get_logbook", "get_states", "list_areas", "list_automations", "list_services", "search_entities", "status"]
+BREADTH_READ_TOOLS = ["get_automation_traces", "get_calendar_events", "get_dashboard", "get_device", "get_overview", "get_script_definition", "get_statistics", "list_blueprints",
+                      "list_dashboards", "list_devices", "list_floors", "list_helpers", "list_labels", "list_todo_items", "list_updates", "render_template"]  # design 9f, 0.9.0
+READ_TOOLS = sorted(CORE_READ_TOOLS + BREADTH_READ_TOOLS)
 DENIED = ["lock.front_door", "alarm_control_panel.house", "camera.driveway", "person.alex", "device_tracker.phone", "notify.mobile_app_alex", "sensor.secret_meter"]
 
 
@@ -211,7 +214,7 @@ async def test_read_only_sends_no_writes_and_never_the_template_endpoint(ha, tmp
             assert (await call(c, "get_history", bad))[0]
     assert ha.writes == [] and all(m == "GET" for m, _, _ in ha.requests)
     assert not any("template" in p or "error_log" in p or "camera_proxy" in p for _, p, _ in ha.requests)
-    assert set(ha.ws_commands) <= {"config/area_registry/list", "config/device_registry/list", "config/entity_registry/list", "config/category_registry/list"}
+    assert set(ha.ws_commands) <= {"config/area_registry/list", "config/device_registry/list", "config/entity_registry/list", "config/category_registry/list", "config/floor_registry/list", "config/label_registry/list"}
 
 
 async def test_token_never_appears_in_output_logs_or_audit(ha, tmp_path, caplog):

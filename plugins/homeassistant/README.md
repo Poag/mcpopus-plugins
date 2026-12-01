@@ -8,6 +8,8 @@ indistinguishable from a missing one.
 - Live acceptance checklists and the settings to enter: sections 10, 10b, 10c and 10d of the design
 - Settings are the `Config` class in `__init__.py`; the token is stored encrypted by the host.
 
+From 0.9.0 it also reads devices, floors, labels, helpers, todo lists, calendars, long-term statistics, automation traces, script and dashboard definitions, blueprints and updates, and `get_overview` gives a one-screen picture (design section 9f). `render_template` works only when no hiding rule is set.
+
 Automations can be listed, triggered (conditions respected), enabled and disabled when they are in a Home Assistant category the owner names.
 
 If the token's user is an administrator (use a dedicated one, marked local access only in Home Assistant) it can also read automation definitions and create, replace or delete automations whose id starts with a prefix (default `claude_`), within a strict subset and starting disabled.

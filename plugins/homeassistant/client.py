@@ -56,6 +56,14 @@ class Registry:
     helper_categories: dict[str, str] = field(default_factory=dict)  # helper category id -> name
     categories_known: bool = False  # likewise for the automation categories
     helper_categories_known: bool = False  # False when Home Assistant would not list them (so "none" is not the same as "could not check")
+    floors: dict[str, dict[str, Any]] = field(default_factory=dict)  # floor id -> {"name", "level"}
+    area_floor: dict[str, str] = field(default_factory=dict)  # area id -> floor id
+    labels: dict[str, str] = field(default_factory=dict)  # label id -> name
+    entity_labels: dict[str, list[str]] = field(default_factory=dict)  # entity id -> label ids
+    device_labels: dict[str, list[str]] = field(default_factory=dict)  # device id -> label ids
+    area_labels: dict[str, list[str]] = field(default_factory=dict)  # area id -> label ids
+    devices: dict[str, dict[str, Any]] = field(default_factory=dict)  # device id -> {"name", "manufacturer", "model", "area_id"}
+    entity_device: dict[str, str] = field(default_factory=dict)  # entity id -> device id
 
     def area_name(self, entity_id: str) -> str:
         return self.areas.get(self.entity_area.get(entity_id, ""), "")
@@ -363,6 +371,125 @@ class HomeAssistant:
         self._registry = None
         return out
 
+    # ------------------------------------------------- generic WebSocket and config items (design 9f)
+    async def ws(self, payloads: list[dict[str, Any]], *, admin: bool = False) -> list[tuple[bool, Any, str]]:
+        """Send commands one after another in one WebSocket session. Each reply is (success, result, error code).
+
+        The caller has validated every payload against the policy. Only connection-level failures raise; a refused command comes back as
+        (False, None, code), and `ws_result` turns the common ones into a message. `admin` marks commands that need an administrator: a
+        refusal pauses them for AUTH_PAUSE seconds (shared with the definition tools and create_helper)."""
+        self._blocked()
+        if admin and time.monotonic() < self._admin_blocked_until:
+            raise self._admin_refused_ws()
+        s: Settings = self._get()
+        ws_url = ("wss://" if s.base_url.startswith("https://") else "ws://") + s.base_url.split("://", 1)[1] + "/api/websocket"
+        out: list[tuple[bool, Any, str]] = []
+        try:
+            async with asyncio.timeout(s.timeout * (len(payloads) + 2)):
+                async with self._http.websocket(ws_url, max_message_size_bytes=s.max_response_bytes, keepalive_ping_interval_seconds=None) as ws:
+                    hello = await ws.receive_json(timeout=s.timeout)
+                    if not isinstance(hello, dict) or hello.get("type") != "auth_required":
+                        raise HAError("Home Assistant's WebSocket did not start as expected. Check the base_url setting.")
+                    await ws.send_json({"type": "auth", "access_token": s.token})
+                    reply = await ws.receive_json(timeout=s.timeout)
+                    if not isinstance(reply, dict) or reply.get("type") == "auth_invalid":
+                        raise self._refused()
+                    if reply.get("type") != "auth_ok":
+                        raise HAError("Home Assistant's WebSocket did not accept the connection.")
+                    for n, payload in enumerate(payloads, 1):
+                        await ws.send_json({"id": n, **payload})
+                        while True:
+                            msg = await ws.receive_json(timeout=s.timeout)
+                            if isinstance(msg, dict) and msg.get("type") == "result" and msg.get("id") == n:
+                                err = msg.get("error") if isinstance(msg.get("error"), dict) else {}
+                                out.append((bool(msg.get("success")), msg.get("result"), str(err.get("code", ""))))
+                                break
+        except Exception as e0:  # noqa: BLE001 - the WebSocket client raises groups of exceptions; classify the first real one
+            e: BaseException = e0
+            while isinstance(e, BaseExceptionGroup) and e.exceptions:
+                e = e.exceptions[0]
+            if isinstance(e, HAError):
+                raise e from None
+            if isinstance(e, ImportError):
+                raise HAError("wsproto is missing: install the plugin's packages from its page. This tool needs it.") from None
+            changed = " It may or may not have been carried out: check Home Assistant before trying again." if len(out) < len(payloads) and out else ""
+            if isinstance(e, TimeoutError):
+                raise HAError("Home Assistant did not answer in time." + changed) from None
+            self._log.warning("home assistant websocket command failed: %s", type(e).__name__)
+            if _cause_is_tls(e):
+                raise HAError("Home Assistant's certificate was not accepted for the WebSocket. Check ca_certificate.") from None
+            raise HAError("The WebSocket to Home Assistant failed." + changed) from None
+        self._states = None  # a command may have changed anything; the next read starts fresh
+        self._registry = None
+        return out
+
+    def _admin_refused_ws(self) -> HAError:
+        self._admin_blocked_until = time.monotonic() + AUTH_PAUSE
+        return HAError("Home Assistant refused an administrator command. This tool needs the token's user to be an administrator, or the token may have been revoked. "
+                       f"Everything else still works. These calls are paused for {int(AUTH_PAUSE)} seconds so that repeated failures do not get this host banned.")
+
+    async def ws_result(self, payload: dict[str, Any], *, admin: bool = False, missing_ok: bool = False) -> Any:
+        """One command; its result, or None when it is not found and missing_ok. Refusals and unknown commands become messages."""
+        (ok, result, code), = await self.ws([payload], admin=admin)
+        if ok:
+            return result
+        if code in ("unauthorized", "forbidden"):
+            raise self._admin_refused_ws() if admin else HAError("Home Assistant refused permission for this request. The token's user may not be allowed to read it.")
+        if code == "not_found" and missing_ok:
+            return None
+        if code == "unknown_command":
+            raise HAError("This version of Home Assistant does not have that command, or the integration behind it is not set up.")
+        raise HAError("Home Assistant would not carry out that request (it rejected the arguments, or the thing asked for does not exist).")
+
+    async def config_item(self, kind: str, config_id: str) -> dict[str, Any] | None:
+        """The stored config of one script or scene (administrator-only in Home Assistant), or None when there is none."""
+        data = await self._request("GET", f"/api/config/{kind}/config/{quote(config_id, safe='')}", missing_ok=True, admin=True)
+        return data if isinstance(data, dict) else None
+
+    async def save_config_item(self, kind: str, config_id: str, config: dict[str, Any]) -> None:
+        await self._request("POST", f"/api/config/{kind}/config/{quote(config_id, safe='')}", body=config, admin=True,
+                            bad_request=f"Home Assistant rejected the {kind} as invalid. Check its fields.")
+        self._states = None
+
+    async def delete_config_item(self, kind: str, config_id: str) -> None:
+        await self._request("DELETE", f"/api/config/{kind}/config/{quote(config_id, safe='')}", admin=True,
+                            bad_request=f"Home Assistant could not remove that {kind} (it may no longer exist).")
+        self._states = None
+
+    async def calendar_events(self, entity_id: str, start_iso: str, end_iso: str) -> list[dict[str, Any]]:
+        data = await self._get_json(f"/api/calendars/{quote(entity_id, safe='')}", {"start": start_iso, "end": end_iso}, missing_ok=True)
+        return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
+
+    async def render_template(self, template: str) -> str:
+        body = await self._raw("POST", "/api/template", {"template": template})
+        return body
+
+    async def _raw(self, method: str, path: str, body: Any) -> str:
+        """A request whose reply is plain text (the template endpoint)."""
+        s: Settings = self._get()
+        self._blocked()
+        try:
+            async with self._http.stream(method, s.base_url + path, json=body, headers={"Authorization": f"Bearer {s.token}"}) as r:
+                if r.status_code in (401, 403):
+                    raise self._refused()
+                if r.status_code >= 400:
+                    raise HAError("Home Assistant rejected the template (it may be invalid).")
+                data = bytearray()
+                async for chunk in r.aiter_bytes():
+                    data += chunk
+                    if len(data) > s.max_response_bytes:
+                        raise HAError("Home Assistant's reply is larger than the max_response_bytes setting allows.")
+        except HAError:
+            raise
+        except httpx2.TimeoutException:
+            raise HAError("Home Assistant did not answer in time. Check the base_url and timeout_seconds settings.") from None
+        except httpx2.HTTPError:
+            raise HAError("Cannot reach Home Assistant. Check the base_url setting.") from None
+        return bytes(data).decode("utf-8", "replace")
+
+    async def error_log(self) -> str:
+        return await self._raw("GET", "/api/error_log", None)
+
     # ------------------------------------------------------------- registry
     async def registry(self) -> Registry:
         now = time.monotonic()
@@ -387,8 +514,9 @@ class HomeAssistant:
         s: Settings = self._get()
         ws_url = ("wss://" if s.base_url.startswith("https://") else "ws://") + s.base_url.split("://", 1)[1] + "/api/websocket"
         commands = {1: {"type": "config/area_registry/list"}, 2: {"type": "config/device_registry/list"}, 3: {"type": "config/entity_registry/list"},
-                    4: {"type": "config/category_registry/list", "scope": "automation"}, 5: {"type": "config/category_registry/list", "scope": "helpers"}}
-        optional = {4, 5}  # categories are only needed for automations and helpers; an older Home Assistant may not have the command
+                    4: {"type": "config/category_registry/list", "scope": "automation"}, 5: {"type": "config/category_registry/list", "scope": "helpers"},
+                    6: {"type": "config/floor_registry/list"}, 7: {"type": "config/label_registry/list"}}
+        optional = {4, 5, 6, 7}  # categories are only needed for automations and helpers; an older Home Assistant may not have the command
         unlisted: set[int] = set()
         results: dict[int, Any] = {}
         try:
@@ -430,17 +558,34 @@ class HomeAssistant:
                 raise RegistryUnavailable("Home Assistant's certificate was not accepted for the WebSocket. Check ca_certificate.") from None
             raise RegistryUnavailable("Cannot read area and device data from Home Assistant (the WebSocket failed).") from None
         areas = {a["area_id"]: str(a.get("name") or "") for a in results[1] if isinstance(a, dict) and isinstance(a.get("area_id"), str)}
+        area_floor = {a["area_id"]: a["floor_id"] for a in results[1] if isinstance(a, dict) and isinstance(a.get("area_id"), str) and isinstance(a.get("floor_id"), str)}
+        area_labels = {a["area_id"]: [x for x in a["labels"] if isinstance(x, str)] for a in results[1] if isinstance(a, dict) and isinstance(a.get("area_id"), str)
+                       and isinstance(a.get("labels"), list) and a["labels"]}
         device_area = {d["id"]: d.get("area_id") for d in results[2] if isinstance(d, dict) and isinstance(d.get("id"), str)}
+        devices = {d["id"]: {"name": str(d.get("name_by_user") or d.get("name") or ""), "manufacturer": str(d.get("manufacturer") or ""), "model": str(d.get("model") or ""),
+                             "area_id": d.get("area_id") if isinstance(d.get("area_id"), str) else ""} for d in results[2] if isinstance(d, dict) and isinstance(d.get("id"), str)}
+        device_labels = {d["id"]: [x for x in d["labels"] if isinstance(x, str)] for d in results[2] if isinstance(d, dict) and isinstance(d.get("id"), str)
+                         and isinstance(d.get("labels"), list) and d["labels"]}
         entity_area: dict[str, str] = {}
         entity_category: dict[str, str] = {}
+        entity_labels: dict[str, list[str]] = {}
+        entity_device: dict[str, str] = {}
         for e in results[3]:
             if isinstance(e, dict) and isinstance(e.get("entity_id"), str):
                 area = e.get("area_id") or device_area.get(e.get("device_id"))
                 if isinstance(area, str):
                     entity_area[e["entity_id"]] = area
+                if isinstance(e.get("device_id"), str):
+                    entity_device[e["entity_id"]] = e["device_id"]
+                if isinstance(e.get("labels"), list) and e["labels"]:
+                    entity_labels[e["entity_id"]] = [x for x in e["labels"] if isinstance(x, str)]
                 cats = e.get("categories")
                 if isinstance(cats, dict) and isinstance(cats.get("automation"), str):
                     entity_category[e["entity_id"]] = cats["automation"]
         categories = {c["category_id"]: str(c.get("name") or "") for c in results[4] if isinstance(c, dict) and isinstance(c.get("category_id"), str)}
         helper_categories = {c["category_id"]: str(c.get("name") or "") for c in results[5] if isinstance(c, dict) and isinstance(c.get("category_id"), str)}
-        return Registry(areas, entity_area, categories, entity_category, helper_categories, 4 not in unlisted, 5 not in unlisted)
+        floors = {f["floor_id"]: {"name": str(f.get("name") or ""), "level": f.get("level") if isinstance(f.get("level"), int) else None}
+                  for f in results[6] if isinstance(f, dict) and isinstance(f.get("floor_id"), str)}
+        labels = {x["label_id"]: str(x.get("name") or "") for x in results[7] if isinstance(x, dict) and isinstance(x.get("label_id"), str)}
+        return Registry(areas, entity_area, categories, entity_category, helper_categories, 4 not in unlisted, 5 not in unlisted,
+                        floors, area_floor, labels, entity_labels, device_labels, area_labels, devices, entity_device)

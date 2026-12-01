@@ -399,6 +399,85 @@ What it does not do: it does not let Claude run or enable the automations it sav
 
 `status` says when the setting is on and how many matching helpers exist now; `list_services` lists the implied services; the `create_helper` result says whether the new helper is usable straight away.
 
+## 9f. Breadth: the rest of Home Assistant, behind the same fences (0.9.0 to 0.11.0)
+
+The plugin started with entities, services and automations. A home has more in it: devices, floors, labels, todo lists, calendars, dashboards,
+statistics, automation traces, scripts, scenes, backups and system health. This section adds them in three releases, without changing a rule above.
+
+### Rules every new tool follows
+
+1. **Lowest true tier.** A tool that only reads is `read`. A tool that changes Home Assistant is `write`. A tool that can interrupt the home, reveal
+   the system's internals, or cannot be undone is `admin`. Write and admin tools are off until the owner ticks them by name.
+2. **A hidden entity is a missing one.** Anything read from a registry or a config is shown only if it is reached through a visible entity. A device
+   is listed only if it has at least one visible entity, and only its visible entities are named. Free text that names a hidden entity (a trace, a
+   dashboard, a log line) is withheld whole, using the same `mentions_hidden` test the definition tools use.
+3. **Writes stay inside the Claude namespace.** New things Claude creates (scripts, scenes) use `claude_prefix` ids. Existing things are never
+   changed or removed: Claude's own items only, by id prefix.
+4. **A write is never wider than `call_service` would allow.** A saved script's actions pass the same validator as an automation's. A scene may only
+   set entities that are visible and on the write list, and only to a state whose service (`domain.turn_on` or `domain.turn_off`) is in
+   `allowed_services`, because activating a scene calls those services. Running a script or scene is checked again at run time against today's
+   settings, so narrowing a list after saving also narrows what the item can do.
+5. **Everything is validated before anything is sent**, and an admin refusal pauses admin calls for 60 seconds, as in 9c.
+6. **Text from Home Assistant is untrusted** (`untrusted=True`) and cleaned with `text.clean`.
+
+### What is added
+
+| Release | Tool | Tier | Notes |
+|---|---|---|---|
+| 0.9.0 | `get_overview` | read | Visible entity counts by domain, areas, floors, automations on and off, unavailable count, version and time zone |
+| 0.9.0 | `list_floors` | read | Floors with their areas (floor registry) |
+| 0.9.0 | `list_labels` | read | Labels, and the visible entities, devices and areas carrying one |
+| 0.9.0 | `list_devices`, `get_device` | read | Devices that have a visible entity; manufacturer, model, area and the visible entities |
+| 0.9.0 | `list_helpers` | read | Visible helper entities (the `input_*`, `counter`, `timer`, `schedule` and `group` domains) and which Claude made |
+| 0.9.0 | `list_todo_items` | read | Items of one visible todo list |
+| 0.9.0 | `get_calendar_events` | read | Events of one visible calendar in a window |
+| 0.9.0 | `get_statistics` | read | Long-term statistics (hourly, daily, weekly, monthly) for one visible entity |
+| 0.9.0 | `get_automation_traces` | read | The last runs of one visible automation, and the steps of one run; withheld if a step names a hidden entity |
+| 0.9.0 | `get_script_definition` | read | Like `get_automation_definition`, for a script |
+| 0.9.0 | `list_dashboards`, `get_dashboard` | read | Dashboards, and one dashboard's config, withheld if it names a hidden entity |
+| 0.9.0 | `list_blueprints` | read | Blueprints of a domain (`automation` or `script`) |
+| 0.9.0 | `render_template` | read | Only when no hiding rule is set (see below) |
+| 0.9.0 | `list_updates` | read | Visible `update` entities with installed and latest versions |
+| 0.10.0 | `save_script`, `delete_script` | write, admin | Ids start with the prefix; the sequence uses the automation action grammar |
+| 0.10.0 | `run_script` | write | Only a script whose id starts with the prefix, re-validated at run time |
+| 0.10.0 | `save_scene`, `delete_scene`, `activate_scene` | write, admin, write | See rule 4 |
+| 0.10.0 | `bulk_control` | write | Up to 10 `call_service` calls, every one validated before the first is sent |
+| 0.10.0 | `save_label`, `delete_label` | write, admin | Label names must start with the prefix |
+| 0.11.0 | `get_system_health`, `get_error_log`, `list_integrations` | admin | They show how the system is built, not the home, so the owner ticks them |
+| 0.11.0 | `check_config` | admin | Home Assistant's own configuration check |
+| 0.11.0 | `reload` | admin | One of a fixed list: `automation`, `script`, `scene`, `core_config`, `input_boolean` |
+| 0.11.0 | `list_backups`, `create_backup` | admin | Create only; restore and delete are not offered |
+| 0.11.0 | `install_update` | admin | One visible `update` entity that is on the write list, with the update service in `allowed_services` |
+| 0.11.0 | `restart_home_assistant` | admin | Needs `confirm: true`; the check config step runs first and a failing check stops it |
+
+Todo items and calendar events are changed with `call_service` (`todo.add_item`, `todo.update_item`, `todo.remove_item`, `calendar.create_event`).
+That path already has every fence, and a second tool would only duplicate them. The owner allows those services and entities as for any other.
+
+### `render_template`: the one read tool that can see past the policy
+
+A template can read any entity, so it could name one the policy hides. There is no safe way to filter its output (it can compute, join or hide an id).
+So the tool refuses unless the owner has set no hiding rule at all: `entity_allowlist` empty, `entity_denylist` empty and `domain_denylist` empty. The
+default `domain_denylist` is not empty, so the tool is refused by default. Alex has to clear it on purpose.
+
+### Not offered, and why
+
+| Not offered | Reason |
+|---|---|
+| Writing files, editing `configuration.yaml`, deleting files | An arbitrary file write is full control of the home and of the host. No fence is narrow enough |
+| Add-on and HACS management, integration add or remove, custom tools | The token reaches the core API, not the supervisor; removing an integration deletes its devices and history |
+| Creating, renaming or removing areas, zones, devices, entity registry entries, groups | A home is organised by its owner. Claude cannot be told apart from the owner by an id prefix here, and a rename breaks automations that name the old thing |
+| Dashboard writes | A dashboard is one document the owner edits by hand; replacing it loses their layout. Reading is offered |
+| Camera images and dashboard screenshots | `camera` is a denied domain by default, and the host passes text, not images |
+| Voice pipelines, energy settings, themes | Settings of the interface, not of the home |
+| Restoring or deleting backups | Not undoable |
+
+These can be added later if Alex asks; each needs its own fence, designed first.
+
+### Verification for this section
+
+Each tool has a test through the real host manager and a fake Home Assistant over real HTTP and WebSocket: it refuses when off, refuses a hidden entity
+exactly as for a missing one, and (for writes) sends nothing when refused. Every fence gets a mutation check. The live checklist is 10i, 10j and 10k.
+
 ## 10. Acceptance checklist (Alex, against the real Home Assistant)
 
 Set-up: in Home Assistant create a **non-administrator user** for this connector and, from that user's profile, a long-lived access
@@ -646,6 +725,23 @@ Finish with a table of the 6 steps.
 ```
 
 Afterwards check in Home Assistant's logbook that only steps 2 and 3 changed anything, and that `input_boolean.car_now` did not change.
+
+## 10i. Acceptance checklist for the 0.9.0 read tools (Alex, against the real Home Assistant)
+
+Nothing here changes Home Assistant. Use the default settings first. Each line is one request to Claude; the second half of each line is what to expect.
+
+1. `get_overview`: your version and time zone, entity counts that match `status`, and no locks, cameras or people in the domain list.
+2. `list_floors`: your floors with their areas. `list_labels`, then `list_labels` with one label: only entities you can see in `search_entities`.
+3. `list_devices` with a word from a device name: its maker, model, area. `get_device` with an id from that list: its visible entities. A device whose entities are all hidden (a lock) is "No such device."
+4. `list_helpers`: your input_ helpers; one starting with the prefix is marked `claude: yes`.
+5. `list_todo_items` for a real todo list, then `get_calendar_events` for a real calendar (one week).
+6. `get_statistics` for an energy or temperature sensor with period `day`, days 7. Then for a hidden entity: "No statistics found".
+7. `get_automation_traces` for an automation that ran today, then again with a `run_id` from the list. For an automation whose steps touch a hidden entity (a lock): "No traces available."
+8. `get_script_definition` for a script of yours; `list_dashboards`; `get_dashboard` (main). A dashboard that shows a lock or a person is not shown.
+9. `list_blueprints` (automation and script) and `list_updates`.
+10. `render_template` with `{{ now() }}`: refused with the default settings. Then, as a separate run, clear `domain_denylist` and run it again: it answers. Put the default list back afterwards.
+
+If a reply is "does not have that command", note which tool: the command name is the thing to check against your Home Assistant version.
 
 ## 11. Live check results
 

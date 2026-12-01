@@ -7,7 +7,9 @@ WebSocket command other than authentication and the three registry lists), so te
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import datetime
+from typing import Any
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -107,6 +109,12 @@ class FakeHA:
                                                           "turn_off": {"name": "Turn off", "description": "Turn off.", "fields": {}}}},
                          {"domain": "lock", "services": {"unlock": {"name": "Unlock", "description": "Unlock a lock.", "fields": {}}}},
                          {"domain": "switch", "services": ["turn_on", "turn_off"]},
+                         {"domain": "script", "services": {"turn_on": {"name": "Turn on", "description": "Run.", "fields": {}}, "reload": {"name": "Reload", "description": "Reload.", "fields": {}}}},
+                         {"domain": "scene", "services": {"turn_on": {"name": "Activate", "description": "Activate.", "fields": {}}, "reload": {"name": "Reload", "description": "Reload.", "fields": {}}}},
+                         {"domain": "homeassistant", "services": {"restart": {"name": "Restart", "description": "Restart.", "fields": {}}, "check_config": {"name": "Check", "description": "Check.", "fields": {}},
+                                                                  "reload_core_config": {"name": "Reload", "description": "Reload.", "fields": {}}}},
+                         {"domain": "update", "services": {"install": {"name": "Install", "description": "Install.", "fields": {"backup": {}}}}},
+                         {"domain": "todo", "services": {"add_item": {"name": "Add", "description": "Add.", "fields": {"item": {}}}}},
                          {"domain": "input_boolean", "services": {"turn_on": {"name": "Turn on", "description": "Turn on.", "fields": {}}, "turn_off": {"name": "Turn off", "description": "Turn off.", "fields": {}},
                                                                    "toggle": {"name": "Toggle", "description": "Toggle.", "fields": {}}, "reload": {"name": "Reload", "description": "Reload.", "fields": {}}}}]
         self.requests: list[tuple[str, str, dict]] = []
@@ -129,6 +137,18 @@ class FakeHA:
         self.category_create_calls: list[dict] = []  # every config/category_registry/create the fake accepted
         self.category_create_fails = False
         self.helper_force_suffix = False  # Home Assistant picks a different id than the one implied by the name (a clash)
+        self.floors: list[dict] = []
+        self.labels: list[dict] = []
+        # design 9f: data-driven WebSocket commands. A handler gets the message and returns (success, result, error code).
+        self.ws_handlers: dict[str, Callable[[dict], tuple[bool, Any, str]]] = {}
+        self.ws_write_types: set[str] = set()  # handler types that change something (recorded in `writes`)
+        self.ws_log: list[dict] = []  # every message that reached a handler
+        self.calendar_events: dict[str, list[dict]] = {}
+        self.item_configs: dict[str, dict[str, dict]] = {"script": {}, "scene": {}}
+        self.item_saved: list[tuple[str, dict]] = []
+        self.template_calls: list[str] = []
+        self.template_result = "rendered"
+        self.error_log_text = "log"
         self.delay = 0.0
         self.status_override: int | None = None
         self.body_override: bytes | None = None
@@ -141,7 +161,10 @@ class FakeHA:
             Route("/api/services", self._services), Route("/api/services/{d}/{s}", self._call, methods=["POST"]),
             Route("/api/template", self._template, methods=["POST"]), Route("/api/events/{e}", self._event, methods=["POST"]),
             Route("/api/config/automation/config/{cid}", self._autocfg, methods=["GET", "POST", "DELETE"]),
-            Route("/api/error_log", self._errlog), WebSocketRoute("/api/websocket", self._ws)])
+            Route("/api/error_log", self._errlog), Route("/api/calendars/{eid}", self._calendar),
+            Route("/api/config/script/config/{cid}", self._itemcfg, methods=["GET", "POST", "DELETE"], name="script"),
+            Route("/api/config/scene/config/{cid}", self._itemcfg, methods=["GET", "POST", "DELETE"], name="scene"),
+            WebSocketRoute("/api/websocket", self._ws)])
 
     # ------------------------------------------------------------------ REST
     async def _gate(self, request: Request, admin: bool = False):
@@ -223,7 +246,37 @@ class FakeHA:
         return JSONResponse(changed)
 
     async def _template(self, r):
-        return await self._gate(r) or PlainTextResponse("rendered")
+        if (g := await self._gate(r)) is not None:
+            return g
+        self.template_calls.append((await r.json()).get("template", ""))
+        return PlainTextResponse(self.template_result)
+
+    async def _calendar(self, r):
+        if (g := await self._gate(r)) is not None:
+            return g
+        return JSONResponse(self.calendar_events.get(r.path_params["eid"], []))
+
+    async def _itemcfg(self, r):
+        if (g := await self._gate(r, admin=True)) is not None:
+            return g
+        kind, cid = r.scope["route"].name, r.path_params["cid"]
+        self.config_calls.append((r.method, f"{kind}:{cid}"))
+        store = self.item_configs[kind]
+        if r.method == "GET":
+            return JSONResponse(store[cid]) if cid in store else JSONResponse({"message": "Resource not found"}, status_code=404)
+        if r.method == "DELETE":
+            if cid not in store:
+                return JSONResponse({"message": "Resource not found"}, status_code=400)
+            del store[cid]
+            return JSONResponse({"result": "ok"})
+        body = await r.json()
+        if not isinstance(body, dict) or not (body.get("sequence") if kind == "script" else body.get("entities")):
+            return JSONResponse({"message": "Message malformed: required key not provided"}, status_code=400)
+        store[cid] = body
+        self.item_saved.append((kind, body))
+        eid = f"{kind}.{cid}"
+        self.states[eid] = st(eid, "off" if kind == "script" else "unknown", friendly_name=body.get("alias") or body.get("name") or cid, id=cid)
+        return JSONResponse({"result": "ok"})
 
     async def _event(self, r):
         return await self._gate(r) or JSONResponse({"message": "fired"})
@@ -256,7 +309,7 @@ class FakeHA:
         return JSONResponse({"result": "ok"})
 
     async def _errlog(self, r):
-        return await self._gate(r) or PlainTextResponse("log")
+        return await self._gate(r) or PlainTextResponse(self.error_log_text)
 
     # ------------------------------------------------------------- WebSocket
     async def _ws(self, ws: WebSocket) -> None:
@@ -278,8 +331,16 @@ class FakeHA:
                 msg = await ws.receive_json()
                 kind = msg.get("type")
                 self.ws_commands.append(kind)
-                lists = {"config/area_registry/list": self.areas, "config/device_registry/list": self.devices, "config/entity_registry/list": self.reg_entities}
-                if kind == "input_boolean/create":
+                lists = {"config/area_registry/list": self.areas, "config/device_registry/list": self.devices, "config/entity_registry/list": self.reg_entities,
+                         "config/floor_registry/list": self.floors, "config/label_registry/list": self.labels}
+                if kind in self.ws_handlers:
+                    self.ws_log.append(msg)
+                    if kind in self.ws_write_types:
+                        self.writes.append(f"WS {kind}")
+                    ok, result, code = self.ws_handlers[kind](msg)
+                    await ws.send_json({"id": msg["id"], "type": "result", "success": ok, "result": result} if ok
+                                       else {"id": msg["id"], "type": "result", "success": False, "error": {"code": code, "message": "no"}})
+                elif kind == "input_boolean/create":
                     self.writes.append(f"WS {kind}")
                     if not self.token_is_admin or self.helper_create_error:
                         await ws.send_json({"id": msg["id"], "type": "result", "success": False, "error": {"code": self.helper_create_error or "unauthorized", "message": "Unauthorized"}})
