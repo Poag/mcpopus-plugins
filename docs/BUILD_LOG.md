@@ -3,6 +3,31 @@
 Dated entries. "Verified" means the source named was read on the date given. Anything not verified is under "Unverified" and is written
 so that it is easy to change. The host's own log is `docs/BUILD_LOG.md` in the mcpopus repository.
 
+## 2026-12-01: homeassistant 0.10.0 (breadth, part 2: scripts, scenes, labels and bulk_control)
+
+Design section 9f. All new tools are off until the owner ticks them by name.
+
+### Added
+
+- `save_script` and `run_script` (write), `delete_script` (admin). `save_scene` and `activate_scene` (write), `delete_scene` (admin). Ids start with `claude_prefix`; nothing without the prefix can be saved over, run or deleted.
+- `bulk_control` (write): up to 10 calls like `call_service`; every call is checked before the first is made, the rate limit counts all of them first, and a failure part-way says which ran.
+- `save_label` (write) and `delete_label` (admin): label names must start with the prefix. A label is created empty: putting things in labels is not offered.
+
+### Decisions
+
+- A script or scene is checked when saved and again when run or activated, against the settings in force then. Narrowing a list after saving also narrows what an old script can do, and a script edited by hand to hold a step this connector does not write refuses to run.
+- A scene may set an entity only to on or off (with a few attributes: brightness, colour temperature, rgb colour, temperature). Activating a scene calls `domain.turn_on` or `domain.turn_off`, so the entity must be on the write list and that service in `allowed_services`, exactly as for an action.
+- `run_script` and `activate_scene` are their own tools, so ticking them is the permission to run; they need no `allowed_services` entry of their own because they only ever run what passed the checks above.
+- `call_service`'s checks moved into `_prepare_call` so `bulk_control` uses the very same rules. All earlier tests pass unchanged.
+
+### Verified
+
+35 tests in `tests/test_homeassistant_breadth_writes.py`; 16 mutation checks (one survived, a test that used a name that was refused for another reason; fixed and now caught).
+
+### Not verified
+
+On the real Home Assistant (checklist 10j): that the script and scene config API accept what is saved, that a saved scene's entity appears with the `id` attribute the plugin looks for, and the label registry commands.
+
 ## 2026-12-01: homeassistant 0.9.0 (breadth, part 1: read tools for the rest of the home)
 
 Alex asked for the plugin to cover as much of Home Assistant as other full-featured connectors do. Plan and rules: design section 9f (tools added in three releases, what is deliberately not offered and why).

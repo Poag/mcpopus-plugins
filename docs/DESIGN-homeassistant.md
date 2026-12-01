@@ -743,6 +743,21 @@ Nothing here changes Home Assistant. Use the default settings first. Each line i
 
 If a reply is "does not have that command", note which tool: the command name is the thing to check against your Home Assistant version.
 
+## 10j. Acceptance checklist for scripts, scenes, labels and `bulk_control` (Alex, against the real Home Assistant)
+
+Tick `save_script`, `run_script`, `save_scene`, `activate_scene`, `bulk_control`, `save_label`, `delete_script`, `delete_scene` and `delete_label` under Policy. Use two lights you do not mind flashing. Set `allowed_services` to `light.turn_on`, `light.turn_off` and `write_entity_allowlist` to those two lights.
+
+1. `save_script` id `claude_check`, two actions (turn one light on at brightness 100, a 5 second delay, turn it off). Expect "Created script claude_check", an entity `script.claude_check`, and that it appears in Settings, Automations and scenes, Scripts.
+2. `run_script` `claude_check`: the light comes on, then goes off. `get_script_definition` for it shows the steps.
+3. Refusals (nothing should change): `save_script` with id `check` (no prefix); with a light not on the write list; with a lock; with `{{ 1 }}` in data.
+4. Narrow `write_entity_allowlist` to one light and reload. `run_script` `claude_check` now says it is not allowed to run now and the light does not move. Put the list back.
+5. `save_scene` id `claude_scene`, one light on at brightness 40 and the other off. `activate_scene` it. Then `save_scene` with a switch that is not on the lists: refused.
+6. `bulk_control` with two calls, one allowed and one for a light not on the write list: nothing happens. With two allowed calls: both happen, the reply shows each before and after.
+7. `save_label` name `claude_check`; it appears under Settings, Areas, labels and zones, Labels. `delete_label` for `lighting` or any label you made yourself: refused. `delete_label` `claude_check`: gone.
+8. `delete_script` and `delete_scene` for the ones you made: gone. Both refuse an id without the prefix.
+
+If a save is accepted by the plugin but Home Assistant answers with an error, note the message: the shape sent to the config API is the thing to check.
+
 ## 11. Live check results
 
 10 November 2026, plugin 0.4.x on Alex's host, definition tools, by the 12-step prompt: steps 1 to 7 and 9 to 11 passed (read a definition, create, read back, update, delete, the prefix rule, clean-up).

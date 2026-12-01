@@ -20,6 +20,7 @@ from pydantic import ConfigDict, field_validator, model_validator
 from . import text as tx
 from .automations import ID_BODY, Context, DefinitionError, build_config, definition_problem
 from .reads import ReadTools
+from .writes import WriteTools
 from .client import HAError, HelperRefused, HomeAssistant, RegistryUnavailable, Settings, check_base_url, ssl_context
 from .policy import ENTITY_RE, OWN_HELPER_SERVICES, SERVICE_RE, EntityPolicy, check_service_data, domain_of, is_own_helper, norm_glob, writable
 
@@ -194,7 +195,7 @@ def _iso(d: datetime) -> str:
     return d.astimezone(UTC).replace(microsecond=0).isoformat()
 
 
-class HomeAssistantPlugin(ReadTools, Plugin):
+class HomeAssistantPlugin(ReadTools, WriteTools, Plugin):
     def __init__(self, ctx, http: httpx2.AsyncClient) -> None:
         super().__init__(ctx)
         cfg = ctx.config
@@ -497,9 +498,8 @@ class HomeAssistantPlugin(ReadTools, Plugin):
     # ---------------------------------------------------------------- write
     # Off twice over: the host serves a write tool only when the owner ticks it by name, and even then allowed_services and
     # write_entity_allowlist must both name what may be done. Each refusal happens before anything is sent to Home Assistant.
-    @tool(tier="write", untrusted=True)
-    async def call_service(self, domain: str, service: str, entity_id: str, data: dict | None = None) -> str:
-        """Call one Home Assistant service on ONE named entity, for example domain light, service turn_on, entity_id light.kitchen, data {"brightness": 120}. Only services the owner allowed, on entities the owner allowed. There are no group, area or "all" targets. Returns the entity's state before and after."""
+    async def _prepare_call(self, domain: str, service: str, entity_id: str, data: dict | None) -> tuple[str, str, str, dict]:
+        """Every check call_service makes before it sends anything, shared with bulk_control. Returns (domain, service, entity id, state before)."""
         cfg = self.ctx.config
         d, sv = str(domain or "").strip().lower(), str(service or "").strip().lower()
         pair = f"{d}.{sv}"
@@ -523,6 +523,14 @@ class HomeAssistantPlugin(ReadTools, Plugin):
         before = await self._guard(self.ha.state(eid))
         if before is None:
             return self._refuse("No such entity.")
+        return d, sv, eid, before
+
+    @tool(tier="write", untrusted=True)
+    async def call_service(self, domain: str, service: str, entity_id: str, data: dict | None = None) -> str:
+        """Call one Home Assistant service on ONE named entity, for example domain light, service turn_on, entity_id light.kitchen, data {"brightness": 120}. Only services the owner allowed, on entities the owner allowed. There are no group, area or "all" targets. Returns the entity's state before and after."""
+        cfg = self.ctx.config
+        d, sv, eid, before = await self._prepare_call(domain, service, entity_id, data)
+        pair = f"{d}.{sv}"
         now, limit = time.monotonic(), cfg.max_writes_per_minute
         while self._write_times and now - self._write_times[0] > 60:
             self._write_times.popleft()

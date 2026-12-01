@@ -1,0 +1,252 @@
+"""Write tools for scripts, scenes, labels and several actions at once (design section 9f, release 0.10.0).
+
+Everything Claude creates here starts with the owner's prefix, and only items with that prefix can be changed, removed or run by these tools.
+What a script or scene may do is checked when it is saved AND again every time it is run, against the settings in force then.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+
+from mcpopus.plugin import ToolError, tool
+
+from . import text as tx
+from .automations import ID_BODY, Context, DefinitionError, build_scene, build_script, stored_sequence_problem
+from .policy import domain_of, writable
+
+MAX_BULK = 10
+
+
+class WriteTools:
+    """Mixed into the plugin; uses its policy, lists, rate limit, ha client and text helpers."""
+
+    def _context(self, states: dict[str, dict]) -> Context:
+        cfg = self.ctx.config
+        allowed = tuple(sv for sv in cfg.allowed_services if self.policy.service_allowed(sv, tuple(cfg.allowed_services)))
+        return Context(self.policy.visible, lambda e: e in states, lambda e: writable(self.policy, self.write_allow, e), allowed, self.policy.hidden_by,
+                       self._own_services(), self._own_entity)
+
+    def _claude_id(self, value: str, what: str) -> str:
+        cid = str(value or "").strip().lower()
+        prefix = self.ctx.config.claude_prefix
+        if not re.fullmatch(re.escape(prefix) + ID_BODY, cid):
+            raise ToolError(f"{what} must start with {prefix} followed by 1 to 40 lower-case letters, digits or underscores (for example {prefix}evening_lights). "
+                            f"Only items whose id starts that way can be created, changed, run or deleted by this connector.")
+        return cid
+
+    def _take_write_slots(self, n: int) -> None:
+        cfg = self.ctx.config
+        now = time.monotonic()
+        while self._write_times and now - self._write_times[0] > 60:
+            self._write_times.popleft()
+        if len(self._write_times) + n > cfg.max_writes_per_minute:
+            raise ToolError(f"That would be more than {cfg.max_writes_per_minute} service calls in a minute (the max_writes_per_minute setting). Wait and try again, or send fewer.")
+        self._write_times.extend([now] * n)
+
+    def _count(self, name: str) -> None:
+        stats = getattr(self.ctx, "stats", None)
+        if stats is not None:
+            stats.count(name, 1)
+
+    async def _entity_for(self, kind: str, cid: str, states: dict[str, dict]) -> str:
+        """The entity of a saved script or scene: the script's own key, or the scene whose id attribute matches."""
+        if kind == "script":
+            return f"script.{cid}" if f"script.{cid}" in states else ""
+        for e, st in states.items():
+            a = st.get("attributes") if isinstance(st.get("attributes"), dict) else {}
+            if domain_of(e) == "scene" and a.get("id") == cid:
+                return e
+        return ""
+
+    async def _wait_for_entity(self, kind: str, cid: str) -> str:
+        for _ in range(6):  # Home Assistant reloads and gives the new item an entity a moment later
+            states = {s["entity_id"]: s for s in await self._guard(self.ha.states(fresh=True)) if self.policy.visible(s["entity_id"])}
+            found = await self._entity_for(kind, cid, states)
+            if found:
+                return found
+            await asyncio.sleep(0.5)
+        return ""
+
+    # -------------------------------------------------------------------- scripts
+    @tool(tier="write", untrusted=True)
+    async def save_script(self, script_id: str, alias: str, actions: list[dict], description: str = "", mode: str = "single") -> str:
+        """Create or replace a script whose id starts with the owner's prefix (default claude_). A script is a list of actions run in order, when something runs it: an allowed service on one allowed entity, or a delay. Actions are like {"service": "light.turn_on", "entity_id": "light.porch", "data": {"brightness": 120}} or {"delay": "00:00:10"}. No templates. Run it with run_script (if the owner allows that tool). Needs the token's user to be an administrator."""
+        cid = self._claude_id(script_id, "script_id")
+        states = await self._visible_states_guarded()
+        try:
+            config = build_script(alias, description, mode, actions, self._context(states))
+        except DefinitionError as e:
+            raise ToolError(str(e)) from None
+        for e, st in states.items():
+            if domain_of(e) == "script" and self._name(st).casefold() == config["alias"].casefold() and e != f"script.{cid}":
+                raise ToolError("A script with that name already exists. Choose a different alias.")
+        existing = await self._guard(self.ha.config_item("script", cid))
+        self._take_write_slot()
+        await self._guard(self.ha.save_config_item("script", cid, config))
+        self.ctx.logger.info("script saved: %s (%s)", cid, "updated" if existing is not None else "created")
+        self._count("script_saves")
+        entity = await self._wait_for_entity("script", cid)
+        return "\n".join([f"{'Updated' if existing is not None else 'Created'} script {cid} ({tx.clean(config['alias'], 100)}).",
+                          f"entity: {entity or 'not visible yet (Home Assistant is still reloading)'}",
+                          f"{len(config['sequence'])} action(s), mode {config['mode']}.",
+                          "It does nothing until it is run. run_script runs it, and every run is checked again against the owner's lists as they are then."])
+
+    @tool(tier="admin")
+    async def delete_script(self, script_id: str) -> str:
+        """Delete a script whose id starts with the owner's prefix (default claude_). Others cannot be deleted. This cannot be undone."""
+        cid = self._claude_id(script_id, "script_id")
+        if await self._guard(self.ha.config_item("script", cid)) is None:
+            return "No such script."
+        self._take_write_slot()
+        await self._guard(self.ha.delete_config_item("script", cid))
+        self.ctx.logger.info("script deleted: %s", cid)
+        self._count("script_deletes")
+        return f"Deleted script {cid}."
+
+    @tool(tier="write", untrusted=True)
+    async def run_script(self, script_id: str) -> str:
+        """Run one script whose id starts with the owner's prefix (default claude_). Before it runs, every step is checked again against the owner's allowed services and write list as they are now; a script that is no longer allowed is not run. Returns the script's state before and after."""
+        cid = self._claude_id(script_id, "script_id")
+        states = await self._visible_states_guarded()
+        eid = f"script.{cid}"
+        if eid not in states:
+            return self._refuse("No such script.")
+        config = await self._guard(self.ha.config_item("script", cid))
+        if config is None:
+            return self._refuse("No such script.")
+        problem = stored_sequence_problem(config.get("sequence"), self._context(states))
+        if problem:
+            return self._refuse(f"That script is not allowed to run now: {problem}")
+        before = await self._guard(self.ha.state(eid))
+        self._take_write_slot()
+        await self._guard(self.ha.call_service("script", "turn_on", {"entity_id": eid}))
+        after = await self._guard(self.ha.state(eid))
+        self.ctx.logger.info("script run: %s", eid)
+        self._count("service_calls")
+        return "\n".join([f"Ran {eid}.", f"before: {self._brief(before) if before else 'unknown'}", f"after: {self._brief(after) if after else 'unknown'}",
+                          "A script's actions can take a moment; check with get_entity or the logbook."])
+
+    # --------------------------------------------------------------------- scenes
+    @tool(tier="write", untrusted=True)
+    async def save_scene(self, scene_id: str, name: str, entities: dict) -> str:
+        """Create or replace a scene whose id starts with the owner's prefix (default claude_). entities maps up to ten entity ids to a state, on or off, with optional brightness (0 to 255), color_temp_kelvin, rgb_color [r, g, b] or temperature, like {"light.kitchen": {"state": "on", "brightness": 120}, "switch.fan": {"state": "off"}}. Activating the scene calls turn_on or turn_off on each entity, so each entity must be on the write list and that service in allowed_services. Needs the token's user to be an administrator."""
+        cid = self._claude_id(scene_id, "scene_id")
+        states = await self._visible_states_guarded()
+        try:
+            config = build_scene(name, entities, self._context(states))
+        except DefinitionError as e:
+            raise ToolError(str(e)) from None
+        for e, st in states.items():
+            a = st.get("attributes") if isinstance(st.get("attributes"), dict) else {}
+            if domain_of(e) == "scene" and self._name(st).casefold() == config["name"].casefold() and a.get("id") != cid:
+                raise ToolError("A scene with that name already exists. Choose a different name.")
+        existing = await self._guard(self.ha.config_item("scene", cid))
+        self._take_write_slot()
+        await self._guard(self.ha.save_config_item("scene", cid, {"id": cid, **config}))
+        self.ctx.logger.info("scene saved: %s (%s)", cid, "updated" if existing is not None else "created")
+        self._count("scene_saves")
+        entity = await self._wait_for_entity("scene", cid)
+        return "\n".join([f"{'Updated' if existing is not None else 'Created'} scene {cid} ({tx.clean(config['name'], 100)}).",
+                          f"entity: {entity or 'not visible yet (Home Assistant is still reloading)'}",
+                          f"{len(config['entities'])} entities. activate_scene applies it, checked again against the owner's lists as they are then."])
+
+    @tool(tier="admin")
+    async def delete_scene(self, scene_id: str) -> str:
+        """Delete a scene whose id starts with the owner's prefix (default claude_). Others cannot be deleted. This cannot be undone."""
+        cid = self._claude_id(scene_id, "scene_id")
+        if await self._guard(self.ha.config_item("scene", cid)) is None:
+            return "No such scene."
+        self._take_write_slot()
+        await self._guard(self.ha.delete_config_item("scene", cid))
+        self.ctx.logger.info("scene deleted: %s", cid)
+        self._count("scene_deletes")
+        return f"Deleted scene {cid}."
+
+    @tool(tier="write", untrusted=True)
+    async def activate_scene(self, scene_id: str) -> str:
+        """Activate one scene whose id starts with the owner's prefix (default claude_). Before it runs, each entity is checked again against the owner's lists as they are now; a scene that is no longer allowed is not activated."""
+        cid = self._claude_id(scene_id, "scene_id")
+        states = await self._visible_states_guarded()
+        config = await self._guard(self.ha.config_item("scene", cid))
+        eid = await self._entity_for("scene", cid, states)
+        if config is None or not eid:
+            return self._refuse("No such scene.")
+        try:
+            build_scene(config.get("name"), config.get("entities"), self._context(states))
+        except DefinitionError as e:
+            return self._refuse(f"That scene is not allowed to run now: {e}")
+        self._take_write_slot()
+        await self._guard(self.ha.call_service("scene", "turn_on", {"entity_id": eid}))
+        self.ctx.logger.info("scene activated: %s", eid)
+        self._count("service_calls")
+        return f"Activated {eid} ({len(config['entities'])} entities). Check the entities with get_states; a device can take a moment to report."
+
+    # ----------------------------------------------------------------- bulk control
+    @tool(tier="write", untrusted=True)
+    async def bulk_control(self, calls: list[dict]) -> str:
+        """Make up to 10 service calls in one request, each like call_service: {"domain": "light", "service": "turn_off", "entity_id": "light.kitchen", "data": {}}. Every call is checked against the owner's lists BEFORE the first is made, so either they are all allowed or none is made. They then run one after another; if one fails, the rest are not made and the result says which ran."""
+        if not isinstance(calls, list) or not 1 <= len(calls) <= MAX_BULK:
+            raise ToolError(f"Give one to {MAX_BULK} calls, each with domain, service, entity_id and optionally data.")
+        prepared = []
+        for n, c in enumerate(calls, 1):
+            if not isinstance(c, dict) or set(c) - {"domain", "service", "entity_id", "data"}:
+                raise ToolError(f"Call {n}: each call has only domain, service, entity_id and optionally data.")
+            try:
+                prepared.append((*await self._prepare_call(c.get("domain"), c.get("service"), c.get("entity_id"), c.get("data")), c.get("data")))
+            except ToolError as e:
+                raise ToolError(f"Call {n} is not allowed, so nothing was done: {e}") from None
+        self._take_write_slots(len(prepared))
+        lines = []
+        for n, (d, sv, eid, before, data) in enumerate(prepared, 1):
+            try:
+                await self.ha.call_service(d, sv, {**(data or {}), "entity_id": eid})
+            except Exception as e:  # noqa: BLE001 - report which calls ran, then stop
+                done = ", ".join(f"{p[0]}.{p[1]} on {p[2]}" for p in prepared[: n - 1]) or "none"
+                raise ToolError(f"Call {n} ({d}.{sv} on {eid}) failed: {e}. Ran before it: {done}. The rest were not made.") from None
+            after = await self._guard(self.ha.state(eid))
+            self.ctx.logger.info("service called: %s.%s on %s", d, sv, eid)
+            self._count("service_calls")
+            lines.append(f"{n}. {d}.{sv} on {eid}: {self._brief(before)} -> {self._brief(after) if after else 'unknown'}")
+        return "\n".join([f"Made {len(lines)} calls.", *lines])
+
+    # ---------------------------------------------------------------------- labels
+    def _label_name(self, name: str) -> str:
+        name = str(name or "").strip()
+        prefix = self.ctx.config.claude_prefix
+        if not name.lower().startswith(prefix) or len(name) > 60 or len(name) <= len(prefix) or re.search(r"[\x00-\x1f\x7f]", name) or "{{" in name or "{%" in name:
+            raise ToolError(f"A label's name must start with {prefix} (so it is clearly Claude's), have something after it, be at most 60 characters, and have no control characters or templates.")
+        return name
+
+    @tool(tier="write", untrusted=True)
+    async def save_label(self, name: str, description: str = "") -> str:
+        """Create a label whose name starts with the owner's prefix (default claude_). Labels group entities, devices and areas in Home Assistant; this tool only creates the label, it does not put anything in it. Needs the token's user to be an administrator."""
+        name = self._label_name(name)
+        description = str(description or "").strip()
+        if len(description) > 200 or re.search(r"[\x00-\x08\x0b-\x1f\x7f]", description):
+            raise ToolError("description is up to 200 characters with no control characters.")
+        reg = await self._guard(self.ha.registry())
+        if any(n.casefold() == name.casefold() for n in reg.labels.values()):
+            raise ToolError("A label with that name already exists.")
+        self._take_write_slot()
+        made = await self._guard(self.ha.ws_result({"type": "config/label_registry/create", "name": name, **({"description": description} if description else {})}, admin=True))
+        label_id = made.get("label_id") if isinstance(made, dict) else None
+        self.ctx.logger.info("label created: %s", label_id)
+        self._count("label_saves")
+        return f"Created the label {tx.clean(name, 80)} (id {tx.clean(label_id or 'unknown', 60)})."
+
+    @tool(tier="admin")
+    async def delete_label(self, label_id: str) -> str:
+        """Delete a label whose name starts with the owner's prefix (default claude_). Others cannot be deleted. Anything carrying the label simply loses it."""
+        lid = str(label_id or "").strip().lower()
+        if not re.fullmatch(r"[a-z0-9_]{1,80}", lid):
+            raise ToolError("label_id is as shown by list_labels.")
+        reg = await self._guard(self.ha.registry())
+        if lid not in reg.labels or not reg.labels[lid].lower().startswith(self.ctx.config.claude_prefix):
+            return self._refuse("No such label that this connector may delete (only labels named with the owner's prefix can be deleted).")
+        self._take_write_slot()
+        await self._guard(self.ha.ws_result({"type": "config/label_registry/delete", "label_id": lid}, admin=True))
+        self.ctx.logger.info("label deleted: %s", lid)
+        self._count("label_deletes")
+        return f"Deleted the label {lid}."

@@ -324,3 +324,93 @@ def _all_strings(value: Any, depth: int = 0):
         for k, v in value.items():
             yield from _all_strings(k, depth + 1)
             yield from _all_strings(v, depth + 1)
+
+
+# ---------------------------------------------------------------- scripts and scenes (design 9f, 0.10.0)
+SCENE_ATTRS = {"brightness": (0, 255), "color_temp_kelvin": (1000, 10000), "temperature": (-50, 100)}
+MAX_SCENE_ENTITIES = 10
+
+
+def _text(value: Any, what: str, limit: int, allow_empty: bool = False) -> str:
+    text = value.strip() if isinstance(value, str) else ""
+    if (not text and not allow_empty) or len(text) > limit or re.search(r"[\x00-\x08\x0b-\x1f\x7f]", text) or has_template(text):
+        raise DefinitionError(f"{what} is up to {limit} characters with no control characters or templates" + ("." if allow_empty else ", and not empty."))
+    return text
+
+
+def build_script(alias: Any, description: Any, mode: Any, actions: Any, ctx: Context) -> dict[str, Any]:
+    """The Home Assistant script config (without its id, which is the config key) for these arguments, or DefinitionError."""
+    alias = _text(alias, "alias", 100)
+    description = _text(description, "description", 300, allow_empty=True)
+    if mode not in ("single", "restart"):
+        raise DefinitionError("mode is single or restart.")
+    if not isinstance(actions, list) or not actions or len(actions) > LIMITS["actions"]:
+        raise DefinitionError(f"A script needs one to {LIMITS['actions']} actions.")
+    sequence, changed = [], False
+    for a in actions:
+        built, eid = _action(a, ctx)
+        sequence.append(built)
+        changed = changed or eid is not None
+    if not changed:
+        raise DefinitionError("A script needs at least one service action, not only delays.")
+    config: dict[str, Any] = {"alias": alias}
+    if description:
+        config["description"] = description
+    config.update({"mode": mode, "sequence": sequence})
+    return config
+
+
+def stored_sequence_problem(sequence: Any, ctx: Context) -> str | None:
+    """Check a stored script against today's settings. Returns why it may not run, or None. Used before running a script, so narrowing a list after saving also narrows it."""
+    if not isinstance(sequence, list) or not sequence or len(sequence) > LIMITS["actions"]:
+        return "its sequence is not one this connector wrote"
+    for step in sequence:
+        if isinstance(step, dict) and set(step) == {"delay"}:
+            back = step
+        elif isinstance(step, dict) and isinstance(step.get("action"), str) and isinstance(step.get("target"), dict) and set(step) <= {"action", "target", "data"}:
+            back = {"service": step["action"], "entity_id": step["target"].get("entity_id")}
+            if "data" in step:
+                back["data"] = step["data"]
+        else:
+            return "it has a step this connector does not write"
+        try:
+            _action(back, ctx)
+        except DefinitionError as e:
+            return str(e)
+    return None
+
+
+def build_scene(name: Any, entities: Any, ctx: Context) -> dict[str, Any]:
+    """The scene config (without its id) for a mapping of entity id to a state of on or off, with a few optional attributes. Activating a scene calls
+    the entity domain's turn_on or turn_off service, so that service must be allowed for the entity exactly as for an action."""
+    name = _text(name, "name", 100)
+    if not isinstance(entities, dict) or not entities or len(entities) > MAX_SCENE_ENTITIES:
+        raise DefinitionError(f"A scene needs one to {MAX_SCENE_ENTITIES} entities, as {{\"light.kitchen\": {{\"state\": \"on\", \"brightness\": 120}}}}.")
+    built: dict[str, dict[str, Any]] = {}
+    for raw_id, spec in entities.items():
+        eid = ctx.entity(raw_id, "a scene", multiple=False)[0]
+        if isinstance(spec, str):
+            spec = {"state": spec}
+        if not isinstance(spec, dict) or spec.get("state") not in ("on", "off"):
+            raise DefinitionError(f"The state of {eid} in a scene must be on or off.")
+        extra = sorted(str(k) for k in spec if k not in {"state", "rgb_color", *SCENE_ATTRS})
+        if extra:
+            raise DefinitionError(f"A scene does not support {extra[0][:40]!r} for {eid}. Supported: state, rgb_color, {', '.join(SCENE_ATTRS)}.")
+        svc = f"{domain_of(eid)}.turn_{spec['state']}"
+        if not ((svc in ctx.services and ctx.writable(eid)) or (svc in ctx.own_services and ctx.own_entity(eid))):
+            raise DefinitionError(f"Activating this scene would call {svc} on {eid}, which the owner has not allowed (it needs {svc} in allowed_services and the entity on the write list).")
+        item: dict[str, Any] = {"state": spec["state"]}
+        for key, (lo, hi) in SCENE_ATTRS.items():
+            if key in spec:
+                item[key] = _number(spec[key], key)
+                if not lo <= item[key] <= hi:
+                    raise DefinitionError(f"{key} is between {lo} and {hi}.")
+        if "rgb_color" in spec:
+            rgb = spec["rgb_color"]
+            if not isinstance(rgb, list) or len(rgb) != 3 or any(isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 255 for v in rgb):
+                raise DefinitionError("rgb_color is three whole numbers from 0 to 255.")
+            item["rgb_color"] = rgb
+        if spec["state"] == "off" and len(item) > 1:
+            raise DefinitionError(f"{eid} is off in the scene, so it cannot also have attributes.")
+        built[eid] = item
+    return {"name": name, "entities": built}

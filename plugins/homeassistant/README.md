@@ -10,6 +10,8 @@ indistinguishable from a missing one.
 
 From 0.9.0 it also reads devices, floors, labels, helpers, todo lists, calendars, long-term statistics, automation traces, script and dashboard definitions, blueprints and updates, and `get_overview` gives a one-screen picture (design section 9f). `render_template` works only when no hiding rule is set.
 
+From 0.10.0 Claude can also save, run and delete its own scripts and scenes (ids and label names start with the owner's prefix, and each run is checked again against the owner's lists), make up to ten checked calls at once with `bulk_control`, and create labels. All of these are off until ticked by name.
+
 Automations can be listed, triggered (conditions respected), enabled and disabled when they are in a Home Assistant category the owner names.
 
 If the token's user is an administrator (use a dedicated one, marked local access only in Home Assistant) it can also read automation definitions and create, replace or delete automations whose id starts with a prefix (default `claude_`), within a strict subset and starting disabled.
