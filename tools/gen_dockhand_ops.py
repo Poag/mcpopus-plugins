@@ -32,6 +32,7 @@ EXEC_GET = {"get_container_shells", "get_container_top", "list_container_files",
 # Where Dockhand's own description of an argument is wrong, found by using the tool (the text here replaces it).
 ARG_DESC_OVERRIDES = {
     ("tag_image", "id"): "Image ID (sha256:..., from GET /api/images). Dockhand rejects a name here with 400 Invalid image ID.",
+    ("remove_image", "id"): "Image ID (sha256:..., from GET /api/images). Dockhand rejects a name here with 400 Invalid image ID.",
 }
 # Never given an argument of this name: the host passes keyword arguments and a Python method has self.
 RESERVED = {"self"}

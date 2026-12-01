@@ -115,6 +115,8 @@ class Dockhand:
         self._log = logger
         self._cookie = ""
         self._blocked_until = 0.0
+        self.user = ""  # the username, known only after the plugin signs in itself
+        self._refusals = 0  # credential refusals in a row; one 401 can be an endpoint that wants a browser session, not a bad token
         self._lock = asyncio.Lock()
         self.stats: dict[str, Any] = {"requests": 0, "errors": 0, "logins": 0, "by_status": {}}
 
@@ -160,6 +162,8 @@ class Dockhand:
         if not cookie:
             raise DockhandError("Dockhand accepted the sign-in but sent no session. Check that base_url points at Dockhand.")
         self._cookie = cookie
+        u = data.get("user") if isinstance(data, dict) else None
+        self.user = str(u.get("username", "")) if isinstance(u, dict) else ""
         return data if isinstance(data, dict) else {}
 
     def _headers(self, s: Settings, accept: str, content_type: str | None) -> dict[str, str]:
@@ -243,9 +247,16 @@ class Dockhand:
             raise self._unreachable(e) from None
         by = self.stats["by_status"]
         by[str(status)] = by.get(str(status), 0) + 1
+        if status < 400:
+            self._refusals = 0
         if status == 401:
             if s.token or not _retry or not (s.username and s.password):
-                raise self._refused()
+                self._refusals += 1
+                if self._refusals >= 2:
+                    self._refusals = 0
+                    raise self._refused()
+                raise DockhandError("Dockhand refused the credentials for this request (status 401). If other calls work, this endpoint needs a browser session rather than an API token "
+                                    f"(seen with Dockhand's profile endpoint). A second refusal in a row pauses all calls for {int(AUTH_PAUSE)} seconds.")
             self._cookie = ""
             return await self.request(method, path, query=query, json_body=json_body, raw_body=raw_body, content_type=content_type, form=form, files=files,
                                       accept=accept, long=long, _retry=False)

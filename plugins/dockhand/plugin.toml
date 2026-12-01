@@ -1,4 +1,4 @@
 name = "dockhand"
-version = "0.1.1"
+version = "0.1.2"
 description = "Full access to a Dockhand server (Docker and Podman fleet manager): containers, stacks, images, volumes, networks, git stacks, backups, schedules, registries, users and settings, one tool per API operation (393). Tools are tiered read, write and admin, and only the ones the owner enables are served."
 min_host_version = "0.3.0"

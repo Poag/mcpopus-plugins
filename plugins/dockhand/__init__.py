@@ -17,7 +17,7 @@ from pydantic import field_validator
 
 from .client import Dockhand, DockhandError, Settings, check_base_url, fill_path, said, ssl_context
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 OPS_FILE = Path(__file__).with_name("operations.json")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 PYTYPES: dict[str, Any] = {"int": int, "float": float, "bool": bool, "str": str, "list": list[Any], "dict": dict[str, Any], "any": Any}
@@ -210,13 +210,6 @@ class DockhandPlugin(Plugin):
             raise ToolError("The data is larger than the max_upload_bytes setting allows.")
         return data
 
-    async def _whoami(self) -> dict[str, Any]:
-        """Who the credentials sign in as, from the profile endpoint (which honours a Bearer token; the session endpoint does not)."""
-        p = await self.dh.request("GET", "/api/profile")
-        if not isinstance(p, dict) or "username" not in p:
-            raise DockhandError("Dockhand did not say who the credentials belong to. Check that base_url points at Dockhand.")
-        return {"user": said(p.get("username", ""), 60) or None, "is_admin": p.get("isAdmin")}
-
     async def _get(self, path: str, **query: Any) -> Any:
         try:
             return await self.dh.request("GET", path, query=query)
@@ -265,20 +258,18 @@ class DockhandPlugin(Plugin):
             out["auth_enabled"] = s.get("authEnabled") if isinstance(s, dict) else None
         except DockhandError:
             out["auth_enabled"] = None
-        try:
-            who = await self._whoami()
-            out.update({"authenticated": True, "user": who["user"], "is_admin": who["is_admin"]})
-        except DockhandError as e:
-            if out.get("auth_enabled") is False:
-                out["authenticated"] = "not required (Dockhand has authentication off)"
-            else:
-                out.update({"authenticated": False, "auth_problem": str(e)})
+        # Signed in means a call that needs sign-in works. Dockhand's profile endpoint, which would name the user, answers an API token with 401 (seen on 1.0.60),
+        # so the user is only known when the plugin signed in itself with a username and password.
         try:
             envs = await self.dh.request("GET", "/api/environments")
+            out["authenticated"] = True if out.get("auth_enabled") is not False else "not required (Dockhand has authentication off)"
             if isinstance(envs, list):
                 out["environments"] = [{"id": e.get("id"), "name": said(e.get("name", ""), 60)} for e in envs[:50] if isinstance(e, dict)]
         except DockhandError as e:
-            out["environments_problem"] = str(e)
+            out.update({"authenticated": False, "auth_problem": str(e)})
+        out["user"] = said(self.dh.user, 60) if self.dh.user else None
+        if not out["user"] and self.ctx.config.api_token:
+            out["user_note"] = "An API token acts as the user who made it; Dockhand does not say which user to a token."
         try:
             await self.dh.request("GET", "/api/docs")
             out["api_docs"] = "available"
@@ -292,10 +283,10 @@ class DockhandPlugin(Plugin):
         try:
             if not cfg.api_token:
                 await self.dh.login()
-            who = await self._whoami()
+            await self.dh.request("GET", "/api/environments")  # a call that needs sign-in
         except DockhandError as e:
             raise ToolError(str(e)) from None
-        return json.dumps({"ok": True, "mode": "api_token" if cfg.api_token else "session login", **who})
+        return json.dumps({"ok": True, "mode": "api_token" if cfg.api_token else "session login", "user": said(self.dh.user, 60) if self.dh.user else None})
 
     async def check_api_drift(self) -> str:
         """Compare the live Dockhand API document (needs FEAT_API_DOCS=true on Dockhand) with the operations this plugin was built from: endpoints Dockhand has that no tool covers, and tools whose endpoint is gone."""

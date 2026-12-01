@@ -230,10 +230,28 @@ async def test_redirect_and_refused_token_give_setting_hints_and_pause_calls(dh,
         assert err and "status 403" in t and "may not do that" in t
     async with running_plugin(tmp_path / "b", DH, values(dh), {"api_token": "dh_wrong"}) as (c, _, _):
         err, t = await call(c, "list_containers", {"env": 1})
-        assert err and "refused the credentials" in t and "dh_wrong" not in t
+        assert err and "refused the credentials for this request" in t and "dh_wrong" not in t
+        err, t = await call(c, "list_containers", {"env": 1})  # the second refusal in a row starts the pause
+        assert err and "paused" in t and "dh_wrong" not in t
         n = len(dh.seen)
         err, t = await call(c, "list_containers", {"env": 1})
-        assert err and "paused" in t and len(dh.seen) == n  # no second request while paused
+        assert err and "paused" in t and len(dh.seen) == n  # no request while paused
+
+
+async def test_one_endpoint_that_wants_a_browser_session_does_not_pause_every_call(dh, tmp_path):
+    """Seen live on Dockhand 1.0.60: /api/profile answers an API token with 401 while every other call works. One 401 must not stop the connector."""
+    async with running_plugin(tmp_path, DH, values(dh), SECRETS) as (c, _, _):
+        err, t = await call(c, "get_profile")
+        assert err and "browser session" in t and "paused" not in t.split("A second refusal")[0]
+        err, t = await call(c, "list_containers", {"env": 1})
+        assert not err  # still working, and the success clears the count
+        err, t = await call(c, "get_profile")
+        assert err and "browser session" in t
+        err, t = await call(c, "list_containers", {"env": 1})
+        assert not err
+        err, t = await call(c, "get_profile")
+        err2, t2 = await call(c, "get_profile")  # two refusals in a row do pause
+        assert err2 and "paused" in t2
 
 
 # ------------------------------------------------------------------- session login
@@ -257,7 +275,7 @@ async def test_self_check_and_server_info(dh, tmp_path):
     async with running_plugin(tmp_path, DH, values(dh), SECRETS) as (c, _, _):
         err, t = await call(c, "self_check")
         d = json.loads(t)
-        assert not err and d["health"] == "ok" and d["authenticated"] is True and d["user"] == USER and [e["id"] for e in d["environments"]] == [1, 2] and d["api_docs"] == "available"
+        assert not err and d["health"] == "ok" and d["authenticated"] is True and d["user"] is None and [e["id"] for e in d["environments"]] == [1, 2] and d["api_docs"] == "available"
         err, t = await call(c, "get_server_info")
         d = json.loads(t)
         assert d["dockhand_version"] == "1.0.59" and d["auth"] == "api_token" and d["tools_by_tier"] == {"read": 151, "write": 139, "admin": 103} and TOKEN not in t
@@ -268,36 +286,45 @@ async def test_self_check_and_server_info(dh, tmp_path):
         assert json.loads(t)["requests"] >= 3
 
 
-async def test_self_check_names_the_token_user_even_though_the_session_endpoint_cannot(dh, tmp_path):
-    """Dockhand's /api/auth/session ignores Bearer tokens (seen live: authenticated false while every call worked), so the user comes from /api/profile."""
+async def test_self_check_proves_sign_in_by_a_call_that_needs_it(dh, tmp_path):
+    """The session endpoint ignores Bearer tokens and the profile endpoint refuses them (both seen live), so neither can say whether a token works or whose it is."""
     async with running_plugin(tmp_path / "a", DH, values(dh), SECRETS) as (c, _, _):
         err, t = await call(c, "self_check")
         d = json.loads(t)
-        assert d["authenticated"] is True and d["user"] == USER and d["is_admin"] is True and d["auth_enabled"] is True and "auth_problem" not in d
-        assert dh.seen[0].path == "/api/health" and any(s.path == "/api/profile" and s.headers["authorization"] == f"Bearer {TOKEN}" for s in dh.seen)
-    async with running_plugin(tmp_path / "b", DH, values(dh), {"api_token": "dh_wrong"}) as (c, _, _):
+        assert d["authenticated"] is True and d["user"] is None and "does not say which user" in d["user_note"] and "auth_problem" not in d
+        assert [e["id"] for e in d["environments"]] == [1, 2]
+        assert not any(s.path == "/api/profile" for s in dh.seen)  # a call that cannot work is not made
+    async with running_plugin(tmp_path / "b", DH, values(dh, username=USER), {"password": PASSWORD}) as (c, _, _):
         err, t = await call(c, "self_check")
         d = json.loads(t)
-        assert not err and d["authenticated"] is False and "refused the credentials" in d["auth_problem"] and "dh_wrong" not in t and "user" not in d
+        assert d["authenticated"] is True and d["user"] == USER and "user_note" not in d
+    async with running_plugin(tmp_path / "c", DH, values(dh), {"api_token": "dh_wrong"}) as (c, _, _):
+        err, t = await call(c, "self_check")
+        d = json.loads(t)
+        assert not err and d["authenticated"] is False and "refused the credentials" in d["auth_problem"] and "dh_wrong" not in t and d["user"] is None
     dh.require_auth = False
-    dh.overrides[("GET", "/api/profile")] = js({"error": "Unauthorized"}, 401)
-    async with running_plugin(tmp_path / "c", DH, values(dh), {}) as (c, _, _):
+    async with running_plugin(tmp_path / "d", DH, values(dh), {}) as (c, _, _):
         err, t = await call(c, "self_check")
         d = json.loads(t)
         assert d["auth_enabled"] is False and d["authenticated"].startswith("not required")
 
 
-async def test_validate_config_with_a_token_reports_the_user(dh, tmp_path):
+async def test_validate_config_tests_with_a_call_that_needs_sign_in(dh, tmp_path):
     async with running_plugin(tmp_path, DH, values(dh), SECRETS, policy=everything("validate_config")) as (c, _, _):
         err, t = await call(c, "validate_config")
-        assert not err and json.loads(t) == {"ok": True, "mode": "api_token", "user": USER, "is_admin": True}
-    async with running_plugin(tmp_path / "b", DH, values(dh), {"api_token": "dh_wrong"}, policy=everything("validate_config")) as (c, _, _):
+        assert not err and json.loads(t) == {"ok": True, "mode": "api_token", "user": None}
+        assert not any(s.path == "/api/profile" for s in dh.seen)
+    async with running_plugin(tmp_path / "b", DH, values(dh, username=USER), {"password": PASSWORD}, policy=everything("validate_config")) as (c, _, _):
+        err, t = await call(c, "validate_config")
+        assert not err and json.loads(t) == {"ok": True, "mode": "session login", "user": USER}
+    async with running_plugin(tmp_path / "c", DH, values(dh), {"api_token": "dh_wrong"}, policy=everything("validate_config")) as (c, _, _):
         err, t = await call(c, "validate_config")
         assert err and "refused the credentials" in t
 
 
-def test_tag_image_says_it_needs_an_image_id():
-    a = {x["name"]: x for x in ops()["tag_image"]["args"]}
+@pytest.mark.parametrize("tool", ["tag_image", "remove_image"])
+def test_image_tools_say_they_need_an_image_id(tool):
+    a = {x["name"]: x for x in ops()[tool]["args"]}
     assert "sha256" in a["id"]["desc"] and "rejects a name" in a["id"]["desc"]
 
 

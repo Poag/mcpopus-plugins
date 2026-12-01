@@ -80,6 +80,25 @@ New `reads.py` (a mixin), a generic WebSocket runner and config-item REST calls 
 ### Not verified
 
 On the real Home Assistant (checklist 10i): the exact shapes of the trace, statistics, dashboard, todo and blueprint replies were written from Home Assistant's documented commands and are not yet seen live.
+## 2026-12-01: dockhand 0.1.2 (retest of 0.1.1: the profile fix failed live)
+
+Retest through the connector on 0.1.1. `get_server_info` showed 0.1.1, but `self_check` reported the token as refused and `validate_config` failed. Cause, confirmed one call at a time: `GET /api/profile` answers an API token with 401 on Dockhand 1.0.60
+(the API document lists bearerAuth for it; it behaves as a browser-session endpoint), while `/api/environments` with the same token works. Worse, the plugin treated that one 401 as a bad token and paused every call for 60 seconds, so one
+unlucky endpoint made the whole connector look broken. My 0.1.1 test fake had profile accept tokens, so the tests passed.
+
+Also checked in the same retest (on 0.1.1), all against Dockhand 1.0.60 and the PiZero environment: reads of registries, notifications, git repositories and stacks, users, general settings, licence, template sources, activity stats, dashboard stats,
+pending updates and auto-update settings all worked, and a container download came back as a tar in `binary` form with the right content (a file written inside the container). Seen and not plugin faults: `create_container` answers 500 `Failed to create container`
+when the image is not on the host yet (Dockhand says it pulls first; pulling with `pull_image` and retrying works); `list_backup_destinations` and `list_backup_configs` answer 404 on this Dockhand (the backup routes are in the API document it was built from;
+unconfirmed whether this install has them off); `list_schedules` returns about 65 KB, more than some clients will show. `check_api_drift` still needs `FEAT_API_DOCS=true`. Still not run live: prune, load and export of images, volume export, the event-stream parser,
+vulnerability scans, git deploys, notifications, backups, users and roles changes.
+
+Fixed in 0.1.2:
+- One 401 no longer pauses anything: the call fails with a message saying the endpoint may need a browser session; a second refusal in a row pauses for 60 seconds (Dockhand rate limits failed sign-ins), and any success clears the count.
+- `self_check` and `validate_config` prove sign-in with a call that needs it (`/api/environments`) and never call the profile endpoint. With an API token the user is reported as unknown, with a note (Dockhand does not tell a token whose it is);
+  with a username and password the user comes from the login. The fake's profile endpoint now refuses tokens like the real one.
+- `remove_image` has the same image-id-not-name behaviour as `tag_image` (found while cleaning up); its argument text is corrected the same way.
+- Tests: a single refused endpoint leaves other calls working, two in a row pause, the pause test, self_check and validate_config in token, login, wrong-token and auth-off cases. Mutation check: pausing on the first 401 fails two tests.
+
 ## 2026-12-01: dockhand 0.1.1 (first live test: PiZero, Dockhand 1.0.60)
 
 Live test through the connector, on the PiZero environment (Podman, via a Hawser agent) only, with throwaway `mcptest-` resources that were all removed afterwards. Passed: reads (environments, host, containers, stacks, images,
@@ -88,8 +107,8 @@ stderr, exit code), file upload (multipart), file write and read, process list, 
 error replies (a 404 with Dockhand's message labelled untrusted; a missing `env` refused before any request). Stack and image operations returned their final result directly, not a job id.
 
 Found and fixed in 0.1.1:
-- `self_check` and `validate_config` said `authenticated: false` and showed no user although every call worked. Dockhand's public `/api/auth/session` only recognises browser sessions, never a Bearer token. Both now ask `/api/profile`
-  (which honours a token) and report the user and whether it is an administrator; a refused token reports `authenticated: false` with the reason; with authentication off in Dockhand it says so. The fake now behaves like the real endpoint.
+- `self_check` and `validate_config` said `authenticated: false` and showed no user although every call worked. Dockhand's public `/api/auth/session` only recognises browser sessions, never a Bearer token. 0.1.1 switched both to `/api/profile`,
+  which the API document says honours a token. **That was wrong on the real server (found by the retest below): see 0.1.2.**
 - `tag_image` took an image name according to Dockhand's description, but Dockhand answers 400 `Invalid image ID` to a name. The tool's argument text now says an image id is needed (`ARG_DESC_OVERRIDES` in the generator, for corrections found by use).
 
 Not run live: prune (it would have removed an untagged image on that host), users, roles, authentication and settings tools, backups, git stacks, registries, notifications, schedules, vulnerability scans, binary exports and downloads,

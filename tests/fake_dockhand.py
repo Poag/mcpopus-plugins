@@ -87,7 +87,9 @@ def js(data: Any, status: int = 200) -> Response:
 
 def ROUTES(fd: FakeDockhand, s: Seen) -> Response:  # noqa: N802
     p, m = s.path, s.method
-    if p == "/api/profile":
+    if p == "/api/profile":  # like Dockhand 1.0.60: a browser session only, a Bearer token gets 401 although the API document allows it
+        if "authorization" in s.headers:
+            return js({"error": "Unauthorized"}, 401)
         return js({"id": 1, "username": USER, "isAdmin": True, "mfaEnabled": False, "provider": "local"})
     if p == "/api/changelog":
         return js([{"version": "1.0.59", "date": "2026-11-01", "changes": []}])
