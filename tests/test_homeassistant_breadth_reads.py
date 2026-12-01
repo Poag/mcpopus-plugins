@@ -178,7 +178,8 @@ async def test_script_definitions_hide_templates_and_hidden_names(ha, tmp_path):
     async with running_plugin(tmp_path, HOME, values(ha), SECRETS) as (c, _, _):
         err, t = await call(c, "get_script_definition", {"entity_id": "script.good"})
         assert not err and "light.turn_on" in t
-        for e in ("script.templated", "script.locky", "script.nothing", "light.kitchen"):
+        assert "contains templates" in (await call(c, "get_script_definition", {"entity_id": "script.templated"}))[1]  # 0.11.1: a visible script says why
+        for e in ("script.locky", "script.nothing", "light.kitchen"):
             assert (await call(c, "get_script_definition", {"entity_id": e}))[1] == "No definition available."
 
 
