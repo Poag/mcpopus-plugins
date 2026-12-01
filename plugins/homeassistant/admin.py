@@ -115,8 +115,13 @@ class AdminTools:
     @tool(tier="admin")
     async def create_backup(self) -> str:
         """Start a new full backup of Home Assistant. It is made in the background and can take minutes; list_backups shows it when done. Restoring and deleting backups are not offered. Needs the token's user to be an administrator."""
+        # Home Assistant 2025 and later needs the list of backup locations. Use the ones its own automatic backups use, else the local one.
+        (ok, cfg, _), = await self._guard(self.ha.ws([{"type": "backup/config/info"}], admin=True))  # a failure here only means the fallback is used
+        cfg = cfg if ok else None
+        create = (cfg.get("config") or {}).get("create_backup") if isinstance(cfg, dict) and isinstance(cfg.get("config"), dict) else None
+        agents = [a for a in (create or {}).get("agent_ids", []) if isinstance(a, str) and re.fullmatch(r"[a-z0-9_.-]{1,64}", a)] if isinstance(create, dict) else []
         self._take_write_slot()
-        await self._guard(self.ha.ws_result({"type": "backup/generate"}, admin=True))
+        await self._guard(self.ha.ws_result({"type": "backup/generate", "agent_ids": agents or ["backup.local"]}, admin=True))
         self.ctx.logger.info("backup started")
         self._count("backups")
         return "Asked Home Assistant to make a backup. It runs in the background; check list_backups in a few minutes."

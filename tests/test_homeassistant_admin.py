@@ -24,7 +24,9 @@ ENTRIES = [{"domain": "hue", "title": "Hue bridge", "state": "loaded"}, {"domain
 def handlers(ha):
     ha.ws_handlers["config_entries/get"] = lambda m: (True, [e for e in ENTRIES if not m.get("domain") or e["domain"] == m["domain"]], "")
     ha.ws_handlers["backup/info"] = lambda m: (True, {"backups": [{"backup_id": "b1", "name": "Old", "date": "2026-11-01T03:00:00", "size": 5_000_000}, {"backup_id": "b2", "name": "New", "date": "2026-11-20T03:00:00", "size": 7_500_000}]}, "")
-    ha.ws_handlers["backup/generate"] = lambda m: (True, {"backup_id": "b3"}, "")
+    # as in Home Assistant 2025 and later: generating needs the list of backup locations, and a call without one is rejected
+    ha.ws_handlers["backup/config/info"] = lambda m: (True, {"config": {"create_backup": {"agent_ids": ["backup.local", "cloud.cloud"]}}}, "")
+    ha.ws_handlers["backup/generate"] = lambda m: (True, {"backup_id": "b3"}, "") if m.get("agent_ids") else (False, None, "invalid_format")
     ha.ws_write_types.add("backup/generate")
 
 
@@ -131,7 +133,16 @@ async def test_backups_are_listed_newest_first_and_created_but_never_restored_or
         err, t = await call(c, "create_backup")
         assert not err and "backup" in t.lower()
         assert not {m.name for m in lp.declared if "restore" in m.name or "delete_backup" in m.name}
-    assert [m["type"] for m in ha.ws_log] == ["backup/info", "backup/generate"]
+    assert [m["type"] for m in ha.ws_log] == ["backup/info", "backup/config/info", "backup/generate"]
+    assert ha.ws_log[-1]["agent_ids"] == ["backup.local", "cloud.cloud"]  # the locations the owner's automatic backups use
+
+
+async def test_create_backup_falls_back_to_the_local_location(ha, tmp_path):
+    handlers(ha)
+    ha.ws_handlers["backup/config/info"] = lambda m: (False, None, "unknown_command")
+    async with running_plugin(tmp_path, HOME, values(ha), SECRETS, policy=ALL) as (c, _, _):
+        assert not (await call(c, "create_backup"))[0]
+    assert ha.ws_log[-1]["agent_ids"] == ["backup.local"]
 
 
 def update_home(ha, state="on"):
@@ -204,4 +215,4 @@ async def test_a_refused_restart_or_backup_is_an_administrator_refusal_that_paus
         assert err and "administrator" in t and "paused for 60 seconds" in t
         err, t = await call(c, "create_backup")
         assert err and "paused" in t
-    assert ha.service_calls == [] and len(ha.ws_log) == 1
+    assert ha.service_calls == [] and [m["type"] for m in ha.ws_log] == ["backup/generate"]  # the second call never left the plugin (the unhandled config lookup is not logged)

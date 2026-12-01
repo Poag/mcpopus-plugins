@@ -3,6 +3,28 @@
 Dated entries. "Verified" means the source named was read on the date given. Anything not verified is under "Unverified" and is written
 so that it is easy to change. The host's own log is `docs/BUILD_LOG.md` in the mcpopus repository.
 
+## 2026-12-01: homeassistant 0.11.2 (create_backup: current Home Assistant needs the backup locations)
+
+First live run of the write and admin tools (plugin 0.11.1, Home Assistant 2026.11.3). Everything worked except `create_backup`, which Home Assistant rejected: since 2025 `backup/generate` needs `agent_ids`, the list of backup locations.
+
+### Fixed
+
+`create_backup` now reads the locations Home Assistant's own automatic backups use (`backup/config/info`) and sends them; if that cannot be read it uses `backup.local`. The fake now rejects a generate call without locations, as Home Assistant does.
+
+### Verified live (0.11.1)
+
+- Refused with nothing changed: a script id without the prefix; a service not on `allowed_services`; a lock; a template in data; `bulk_control` with one entity off the write list (nothing done); `reload` with `restart`; `restart_home_assistant` without `confirm`; `delete_label` for `eufy`; `delete_script` without the prefix.
+- Worked: `create_helper` (`input_boolean.claude_test_flag`, in the Claude category), `save_script`, `get_script_definition` (Home Assistant's stored format), `run_script` (the helper went on, then off after the 3 second delay), `save_scene` and `activate_scene` using only `allow_own_helpers` (no list entries), `bulk_control` with three calls (before and after shown), `save_label`, `list_labels`, `reload` (script), `delete_script`, `delete_scene`, `delete_label`.
+- The rate limit (10 a minute) stopped the next calls and let them through a minute later.
+
+### Verified
+
+3 mutation checks on the new code, all caught; the admin tests pass (20).
+
+### Not verified
+
+`create_backup` itself on the real Home Assistant (this fix); `install_update` (no update was offered); `restart_home_assistant` with `confirm` (not run on purpose); run-time re-checking of a saved script after the owner narrows a list (needs a settings change); non-administrator refusals. `input_boolean.claude_test_flag` was left behind: there is no tool to delete a helper, so the owner removes it in Settings, Devices and services, Helpers.
+
 ## 2026-12-01: homeassistant 0.11.1 (first live run of the breadth tools: four fixes)
 
 A read-only run of checklist 10i against the real Home Assistant (2026.11.3, plugin 0.11.0) worked for overview, floors, labels, devices, helpers, todo, dashboards, blueprints, updates, traces (list and steps), statistics, system health, integrations, error log and config check; `render_template` was refused as designed. It showed four things the fake had not:
