@@ -55,6 +55,21 @@ New `reads.py` (a mixin), a generic WebSocket runner and config-item REST calls 
 ### Not verified
 
 On the real Home Assistant (checklist 10i): the exact shapes of the trace, statistics, dashboard, todo and blueprint replies were written from Home Assistant's documented commands and are not yet seen live.
+## 2026-12-01: dockhand 0.1.1 (first live test: PiZero, Dockhand 1.0.60)
+
+Live test through the connector, on the PiZero environment (Podman, via a Hawser agent) only, with throwaway `mcptest-` resources that were all removed afterwards. Passed: reads (environments, host, containers, stacks, images,
+networks, volumes, logs, stats, sizes, image history, a stack's compose and env), image pull, network and volume create and remove, container create, start, stop, restart, pause, unpause, rename, delete, one-shot exec (stdout,
+stderr, exit code), file upload (multipart), file write and read, process list, stack validate, create, stop, start, restart, forced redeploy, env update, delete, batch stop, tag create and delete, tag an image, remove an image, and
+error replies (a 404 with Dockhand's message labelled untrusted; a missing `env` refused before any request). Stack and image operations returned their final result directly, not a job id.
+
+Found and fixed in 0.1.1:
+- `self_check` and `validate_config` said `authenticated: false` and showed no user although every call worked. Dockhand's public `/api/auth/session` only recognises browser sessions, never a Bearer token. Both now ask `/api/profile`
+  (which honours a token) and report the user and whether it is an administrator; a refused token reports `authenticated: false` with the reason; with authentication off in Dockhand it says so. The fake now behaves like the real endpoint.
+- `tag_image` took an image name according to Dockhand's description, but Dockhand answers 400 `Invalid image ID` to a name. The tool's argument text now says an image id is needed (`ARG_DESC_OVERRIDES` in the generator, for corrections found by use).
+
+Not run live: prune (it would have removed an untagged image on that host), users, roles, authentication and settings tools, backups, git stacks, registries, notifications, schedules, vulnerability scans, binary exports and downloads,
+`load_image`, and `check_api_drift` (Dockhand's API document is off without `FEAT_API_DOCS=true`; Dockhand was 1.0.60, the plugin is built from 1.0.59). The event-stream parser was not exercised: the stack and pull calls returned plain results.
+
 ## 2026-11-28: dockhand 0.1.0 (first build)
 
 DESIGN-dockhand.md. Verified on this date: the Dockhand manual (https://dockhand.pro/manual/, one page: API reference, authentication, the synchronous `Accept: application/json` mode, `/api/docs`

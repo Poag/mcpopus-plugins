@@ -17,7 +17,7 @@ from pydantic import field_validator
 
 from .client import Dockhand, DockhandError, Settings, check_base_url, fill_path, said, ssl_context
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 OPS_FILE = Path(__file__).with_name("operations.json")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 PYTYPES: dict[str, Any] = {"int": int, "float": float, "bool": bool, "str": str, "list": list[Any], "dict": dict[str, Any], "any": Any}
@@ -210,6 +210,13 @@ class DockhandPlugin(Plugin):
             raise ToolError("The data is larger than the max_upload_bytes setting allows.")
         return data
 
+    async def _whoami(self) -> dict[str, Any]:
+        """Who the credentials sign in as, from the profile endpoint (which honours a Bearer token; the session endpoint does not)."""
+        p = await self.dh.request("GET", "/api/profile")
+        if not isinstance(p, dict) or "username" not in p:
+            raise DockhandError("Dockhand did not say who the credentials belong to. Check that base_url points at Dockhand.")
+        return {"user": said(p.get("username", ""), 60) or None, "is_admin": p.get("isAdmin")}
+
     async def _get(self, path: str, **query: Any) -> Any:
         try:
             return await self.dh.request("GET", path, query=query)
@@ -254,15 +261,18 @@ class DockhandPlugin(Plugin):
         except DockhandError as e:
             return json.dumps({"health": "unreachable", "problem": str(e)})
         try:
-            s = await self.dh.request("GET", "/api/auth/session")
-            if isinstance(s, dict):
-                out["auth_enabled"] = s.get("authEnabled")
-                out["authenticated"] = s.get("authenticated")
-                u = s.get("user") if isinstance(s.get("user"), dict) else {}
-                out["user"] = said(u.get("username", ""), 60) or None
-                out["is_admin"] = u.get("isAdmin")
+            s = await self.dh.request("GET", "/api/auth/session")  # public, and it only recognises browser sessions, so it says nothing about a token
+            out["auth_enabled"] = s.get("authEnabled") if isinstance(s, dict) else None
+        except DockhandError:
+            out["auth_enabled"] = None
+        try:
+            who = await self._whoami()
+            out.update({"authenticated": True, "user": who["user"], "is_admin": who["is_admin"]})
         except DockhandError as e:
-            out["auth_problem"] = str(e)
+            if out.get("auth_enabled") is False:
+                out["authenticated"] = "not required (Dockhand has authentication off)"
+            else:
+                out.update({"authenticated": False, "auth_problem": str(e)})
         try:
             envs = await self.dh.request("GET", "/api/environments")
             if isinstance(envs, list):
@@ -280,14 +290,12 @@ class DockhandPlugin(Plugin):
         """Test the credentials. With a username and password this really signs in (Dockhand records a session and an audit entry); with an API token it reads the current session."""
         cfg = self.ctx.config
         try:
-            if cfg.api_token:
-                s = await self.dh.request("GET", "/api/auth/session")
-            else:
-                s = await self.dh.login()
+            if not cfg.api_token:
+                await self.dh.login()
+            who = await self._whoami()
         except DockhandError as e:
             raise ToolError(str(e)) from None
-        u = s.get("user") if isinstance(s, dict) and isinstance(s.get("user"), dict) else {}
-        return json.dumps({"ok": True, "mode": "api_token" if cfg.api_token else "session login", "user": said(u.get("username", ""), 60) or None, "is_admin": u.get("isAdmin")})
+        return json.dumps({"ok": True, "mode": "api_token" if cfg.api_token else "session login", **who})
 
     async def check_api_drift(self) -> str:
         """Compare the live Dockhand API document (needs FEAT_API_DOCS=true on Dockhand) with the operations this plugin was built from: endpoints Dockhand has that no tool covers, and tools whose endpoint is gone."""

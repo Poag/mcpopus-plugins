@@ -61,6 +61,9 @@ class FakeDockhand:
                 r.set_cookie("dockhand_session", COOKIE)
                 return r
             return Response(json.dumps({"error": "Invalid credentials"}), 401, media_type="application/json")
+        if path == "/api/auth/session":  # public, and like the real one it knows browser sessions only, never a Bearer token
+            ok = f"dockhand_session={COOKIE}" in req.headers.get("cookie", "") and not self.expire_session_once
+            return js({"authenticated": ok, "authEnabled": self.require_auth, **({"user": {"id": 1, "username": USER, "isAdmin": True}} if ok else {})})
         if path in ("/api/health", "/api/docs") and not (path == "/api/docs" and not self.docs_enabled):
             if path == "/api/health":
                 return Response(json.dumps({"status": "ok", "timestamp": "2026-11-28T00:00:00Z"}), media_type="application/json")
@@ -84,8 +87,8 @@ def js(data: Any, status: int = 200) -> Response:
 
 def ROUTES(fd: FakeDockhand, s: Seen) -> Response:  # noqa: N802
     p, m = s.path, s.method
-    if p == "/api/auth/session":
-        return js({"authenticated": True, "authEnabled": True, "user": {"id": 1, "username": USER, "isAdmin": True}})
+    if p == "/api/profile":
+        return js({"id": 1, "username": USER, "isAdmin": True, "mfaEnabled": False, "provider": "local"})
     if p == "/api/changelog":
         return js([{"version": "1.0.59", "date": "2026-11-01", "changes": []}])
     if p == "/api/environments" and m == "GET":

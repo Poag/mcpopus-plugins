@@ -89,7 +89,7 @@ Thirty operations in the spec have no tool, each left out for a stated reason: t
 
 ## 11. Unverified
 
-- Nothing has run against a real Dockhand. The tests use a fake server that follows the spec and the manual; they prove what the plugin sends and how it handles each kind of reply, not that Dockhand accepts it.
+- Run live only in part (1 Dec 2026, PiZero, Dockhand 1.0.60; docs/BUILD_LOG.md lists what passed and what did not run). The tests use a fake server that follows the spec and the manual; they prove what the plugin sends and how it handles each kind of reply, not that Dockhand accepts it. Where use found a fake to be wrong (the session endpoint and tokens), the fake was corrected.
 - The synchronous mode (`Accept: application/json`) is documented for 12 endpoints; the plugin sends it everywhere. A Dockhand version that rejects the header on an endpoint would show as an error on that tool.
 - Event-stream shapes are not documented; the plugin treats every `data:` line as an event and any `type: error` (or `success: false` with an error) as a failure. Check on `deploy_stack`, `restart_stack` and `batch_update_containers_stream`.
 - Body fields come from the spec's auto-detected schemas; a field Dockhand reads but the spec lacks cannot be set except through a `body` object on free-form operations.

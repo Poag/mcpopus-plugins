@@ -29,6 +29,10 @@ ADMIN_PATHS = re.compile(r"/exec(/|$)|/files/(upload|delete|chmod|chown|create|r
 ADMIN_TOOLS = {"create_container", "update_container", "create_environment", "update_environment", "load_image", "push_image"}
 # GET tools that run a command inside the user's container (tool-policy.ts says so): not reads, and as sensitive as exec.
 EXEC_GET = {"get_container_shells", "get_container_top", "list_container_files", "get_container_file_content", "get_volume_file_content", "browse_volume", "export_volume"}
+# Where Dockhand's own description of an argument is wrong, found by using the tool (the text here replaces it).
+ARG_DESC_OVERRIDES = {
+    ("tag_image", "id"): "Image ID (sha256:..., from GET /api/images). Dockhand rejects a name here with 400 Invalid image ID.",
+}
 # Never given an argument of this name: the host passes keyword arguments and a Python method has self.
 RESERVED = {"self"}
 
@@ -92,6 +96,8 @@ def build(repo: Path) -> dict:
                  "desc": clean_desc(prm.get("description"))}
             if sch.get("enum"):
                 a["enum"] = sch["enum"]
+            if (name, prm["name"]) in ARG_DESC_OVERRIDES:
+                a["desc"] = ARG_DESC_OVERRIDES[(name, prm["name"])]
             args.append(a)
         body = (op.get("requestBody") or {}).get("content", {})
         mode = "none"

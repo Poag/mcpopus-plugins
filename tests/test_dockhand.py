@@ -268,6 +268,39 @@ async def test_self_check_and_server_info(dh, tmp_path):
         assert json.loads(t)["requests"] >= 3
 
 
+async def test_self_check_names_the_token_user_even_though_the_session_endpoint_cannot(dh, tmp_path):
+    """Dockhand's /api/auth/session ignores Bearer tokens (seen live: authenticated false while every call worked), so the user comes from /api/profile."""
+    async with running_plugin(tmp_path / "a", DH, values(dh), SECRETS) as (c, _, _):
+        err, t = await call(c, "self_check")
+        d = json.loads(t)
+        assert d["authenticated"] is True and d["user"] == USER and d["is_admin"] is True and d["auth_enabled"] is True and "auth_problem" not in d
+        assert dh.seen[0].path == "/api/health" and any(s.path == "/api/profile" and s.headers["authorization"] == f"Bearer {TOKEN}" for s in dh.seen)
+    async with running_plugin(tmp_path / "b", DH, values(dh), {"api_token": "dh_wrong"}) as (c, _, _):
+        err, t = await call(c, "self_check")
+        d = json.loads(t)
+        assert not err and d["authenticated"] is False and "refused the credentials" in d["auth_problem"] and "dh_wrong" not in t and "user" not in d
+    dh.require_auth = False
+    dh.overrides[("GET", "/api/profile")] = js({"error": "Unauthorized"}, 401)
+    async with running_plugin(tmp_path / "c", DH, values(dh), {}) as (c, _, _):
+        err, t = await call(c, "self_check")
+        d = json.loads(t)
+        assert d["auth_enabled"] is False and d["authenticated"].startswith("not required")
+
+
+async def test_validate_config_with_a_token_reports_the_user(dh, tmp_path):
+    async with running_plugin(tmp_path, DH, values(dh), SECRETS, policy=everything("validate_config")) as (c, _, _):
+        err, t = await call(c, "validate_config")
+        assert not err and json.loads(t) == {"ok": True, "mode": "api_token", "user": USER, "is_admin": True}
+    async with running_plugin(tmp_path / "b", DH, values(dh), {"api_token": "dh_wrong"}, policy=everything("validate_config")) as (c, _, _):
+        err, t = await call(c, "validate_config")
+        assert err and "refused the credentials" in t
+
+
+def test_tag_image_says_it_needs_an_image_id():
+    a = {x["name"]: x for x in ops()["tag_image"]["args"]}
+    assert "sha256" in a["id"]["desc"] and "rejects a name" in a["id"]["desc"]
+
+
 async def test_self_check_reports_an_unreachable_dockhand(dh, tmp_path):
     async with running_plugin(tmp_path, DH, {"base_url": "http://127.0.0.1:9", "timeout_seconds": 3}, SECRETS) as (c, _, _):
         err, t = await call(c, "self_check")

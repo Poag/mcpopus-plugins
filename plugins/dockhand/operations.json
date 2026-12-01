@@ -9680,7 +9680,7 @@
      "name": "id",
      "type": "str",
      "required": true,
-     "desc": "Image ID or name to tag (from GET /api/images)"
+     "desc": "Image ID (sha256:..., from GET /api/images). Dockhand rejects a name here with 400 Invalid image ID."
     },
     {
      "arg": "env",
