@@ -16,6 +16,7 @@ served at its own path and added to claude.ai as its own connector. This reposit
 | Set up the Home Assistant plugin | [docs/DESIGN-homeassistant.md](docs/DESIGN-homeassistant.md) (section 10) |
 | Set up the SwarmUI plugin | [docs/DESIGN-swarmui.md](docs/DESIGN-swarmui.md) (section 12) |
 | Set up the Dockhand plugin | [plugins/dockhand/README.md](plugins/dockhand/README.md), [docs/DESIGN-dockhand.md](docs/DESIGN-dockhand.md) |
+| Set up the Gitea plugin | [plugins/gitea/README.md](plugins/gitea/README.md), [docs/DESIGN-gitea.md](docs/DESIGN-gitea.md) |
 | Check what is trusted and what is not | [mcpopus: docs/SECURITY.md](https://github.com/Poag/mcpopus/blob/main/docs/SECURITY.md) |
 
 | Plugin | What it does | State |
@@ -24,6 +25,7 @@ served at its own path and added to claude.ai as its own connector. This reposit
 | [`homeassistant`](plugins/homeassistant) | Read the state of a Home Assistant home: entities, areas, history, logbook, with entity and domain policy enforced by the plugin | Read tools, plus write tools (`call_service`, automation trigger, enable and save, `create_helper`) that are off until enabled and allowed by name. Area data needs `wsproto`, which the plugin installs through the host (host 0.3.0) |
 | [`swarmui`](plugins/swarmui) | Generate images with a SwarmUI (Stable Diffusion) instance within enforced limits; list models, LoRAs, parameters and history | Read tools, plus generate and cancel (write, off until enabled). Images are not shown to Claude |
 | [`dockhand`](plugins/dockhand) | Full control of a Dockhand (Docker/Podman fleet manager) server: containers, stacks, git stacks, images, volumes, networks, registries, backups, schedules, users and settings | 393 tools, one per API operation, tiered read (151), write (139) and admin (103), plus 6 helpers. Only read tools are served until the owner ticks the others. Tested against a fake server only |
+| [`gitea`](plugins/gitea) | Work with a Gitea (self-hosted git hosting) server: repositories, files, branches, issues, pull requests, releases, wikis, projects, packages, organisations, users and site administration | 563 tools, one per API operation, tiered read (229), write (120) and admin (214), plus 5 helpers. Only read tools are served until the owner ticks the others. Tools are built from Gitea's development branch. Tested against a fake server only |
 
 Design and specification: [docs/DESIGN.md](docs/DESIGN.md). Catalogue: [docs/PLUGINS.md](docs/PLUGINS.md). Build log: [docs/BUILD_LOG.md](docs/BUILD_LOG.md). Third-party notices: [NOTICE.md](NOTICE.md).
 

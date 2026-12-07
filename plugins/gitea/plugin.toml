@@ -1,0 +1,4 @@
+name = "gitea"
+version = "0.1.0"
+description = "Access to a Gitea server (self-hosted git hosting): repositories, files, branches, issues, pull requests, releases, wikis, projects, packages, organisations, users and site administration, one tool per API operation (563). Tools are tiered read, write and admin, and only the ones the owner enables are served."
+min_host_version = "0.3.0"
