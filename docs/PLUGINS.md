@@ -12,6 +12,7 @@ set each one up. Install steps are common to all: **Plugins**, **Fetch**, **Inst
 | `homeassistant` | see `plugins/homeassistant/plugin.toml` | status, search, get entity, get states, history, logbook, areas, services (read); from 0.9.0 also overview, floors, labels, devices, helpers, todo, calendar, statistics, automation traces, script and dashboard definitions, blueprints, templates, updates (read); call_service, trigger_automation, set_automation_enabled, save_automation, create_helper (write); from 0.10.0 save_script, run_script, save_scene, activate_scene, bulk_control, save_label (write); delete_automation, delete_script, delete_scene, delete_label (admin); from 0.11.0 get_system_health, list_integrations, get_error_log, check_config, reload, list_backups, create_backup, install_update, restart_home_assistant (admin); list_automations, get_automation_definition (read) | [DESIGN-homeassistant.md](DESIGN-homeassistant.md) | section 10 of the design |
 | `swarmui` | see `plugins/swarmui/plugin.toml` | status, models, LoRAs, describe, parameters, images, job status (read); generate, cancel (write) | [DESIGN-swarmui.md](DESIGN-swarmui.md) | section 12 of the design |
 | `dockhand` | see `plugins/dockhand/plugin.toml` | 151 read (lists, gets), 139 write (start, stop, create, deploy, pull, scan, backup, restore), 103 admin (deletes, prune, exec and container files, users, roles, auth providers, settings, secrets); 6 helpers | [DESIGN-dockhand.md](DESIGN-dockhand.md) | [plugins/dockhand/README.md](../plugins/dockhand/README.md) |
+| `gitea` | see `plugins/gitea/plugin.toml` | 230 read (lists, gets, file contents, diffs, search), 114 write (issues, comments, pull requests, reviews, merging, releases, branches, files, wiki, projects), 219 admin (deletes, hooks, keys, tokens, secrets, collaborators, teams, branch protection, Actions, repository and organisation settings, site administration); 5 helpers | [DESIGN-gitea.md](DESIGN-gitea.md) | [plugins/gitea/README.md](../plugins/gitea/README.md) |
 
 ## Packages (host 0.3.0 and later)
 
@@ -49,3 +50,7 @@ host returns text only): results give paths and links. Live progress needs `wspr
 ## dockhand
 
 Full control of a Dockhand server (the Docker and Podman fleet manager): 393 tools, one per API operation, in read, write and admin tiers, plus 6 helpers. Only read tools are served until the owner ticks the others by name. Needs the server address and an API token (or a username and password). Set-up and tool tiers: [plugins/dockhand/README.md](../plugins/dockhand/README.md); design and what is unverified: [DESIGN-dockhand.md](DESIGN-dockhand.md).
+
+## gitea
+
+Work with a Gitea server from Claude: 563 tools, one per API operation, in read, write and admin tiers, plus 5 helpers. Only read tools are served until the owner ticks the others by name. Needs the server address and an access token for a dedicated user; the token's scopes are the real limit on what Claude can do. `allowed_owners` and `default_owner` narrow what Claude may name. Set-up and tool tiers: [plugins/gitea/README.md](../plugins/gitea/README.md); design and what is unverified: [DESIGN-gitea.md](DESIGN-gitea.md).

@@ -3,6 +3,44 @@
 Dated entries. "Verified" means the source named was read on the date given. Anything not verified is under "Unverified" and is written
 so that it is easy to change. The host's own log is `docs/BUILD_LOG.md` in the mcpopus repository.
 
+## 2026-12-11: gitea 0.1.1 (first live runs: three fixes and six tier changes)
+
+The connector ran against a real Gitea 28.4.0: the read tools, then a 17-step write test (see DESIGN-gitea.md, section 11), first as a site admin and then as a bot user with narrower token scopes. Every step passed; what the runs showed:
+
+### Fixed
+
+- `repo_pull_request_is_merged` on an unmerged pull request was reported as a generic "no such item" error. It now answers `{"merged": true}` or `{"merged": false, "note": ...}` (the note says a 404 also means no such pull request). Other statuses stay errors.
+- A refused path argument said only "A path argument is empty or not usable". It now names the argument and the rule, and says nothing was sent; the value is not repeated.
+- `repo_get_raw_file` and `repo_get_raw_file_or_lfs` described the path as `{ref}/{filepath}` (Gitea's own text); a plain path plus `ref` is what worked live, so the description now says that.
+- Tiers: `repo_create_tag_protection`, `repo_edit_tag_protection`, `user_block_user`, `organization_block_user` and `user_add_email` moved from write to admin (they change who may do what, or the account); `repo_get_file_contents_post` moved from write to read (it only returns the files asked for). Counts are now 230 read, 114 write, 219 admin.
+
+### Verified
+
+24 tests; 3 mutation checks on the new code (any 5xx read as "no", a 404 left as an error, the argument not named), all caught.
+
+### Not done
+
+`get_tool_manifest` still cannot say which tools the owner has enabled (the plugin does not see the host's Policy). Untick the admin tools you do not need on the host.
+
+## 2026-12-07: gitea 0.1.0 (new plugin)
+
+A plugin for a Gitea server, built the way dockhand was: one tool per API operation, generated from the project's own API document, tiered read, write and admin.
+
+### Done
+
+- Found the official Gitea MCP server (gitea/gitea-mcp, Go, separate process) by search; it was not read. The plugin is original, generated from Gitea's swagger document (development branch, commit 024115b2 of 6 December 2026) with `tools/gen_gitea_ops.py`: 563 tools (229 read, 120 write, 214 admin) and 5 helpers.
+- Router source read for the wildcard path arguments (branch, tag, ref, file path, compare, archive keep their slashes) and token scopes.
+- `allowed_owners` and `default_owner` guards, a 60 second pause after a refused token, redirects not followed, raw and binary replies, attachments, repeated query parameters.
+- `get_tool_manifest` is filtered and paged: unpaged it is about 85 KB, more than the host's default 64 KB output cap (found by the first test of it).
+
+### Verified
+
+23 tests in `tests/test_gitea.py` against `tests/fake_gitea.py`; 6 mutation checks (owner guard off, body owner guard off, wildcards as one segment, token not sent, no pause after refusal, dot segments allowed), all caught.
+
+### Not verified
+
+Everything against a real Gitea (design section 11 has the first-run checklist); whether the tier rules suit the owner (read `get_tool_manifest` before ticking); behaviour on a released Gitea older than the development branch.
+
 ## 2026-12-01: homeassistant 0.11.2 (create_backup: current Home Assistant needs the backup locations)
 
 First live run of the write and admin tools (plugin 0.11.1, Home Assistant 2026.11.3). Everything worked except `create_backup`, which Home Assistant rejected: since 2025 `backup/generate` needs `agent_ids`, the list of backup locations.
