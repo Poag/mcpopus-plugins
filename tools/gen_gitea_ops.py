@@ -22,17 +22,22 @@ SPEC = "templates/swagger/v1-swagger.generated.json"
 
 # Left out because they do not fit a request and reply tool, or add nothing: text/plain request body, and the raw-text markdown renderer.
 SKIP = {("POST", "/markdown/raw")}
-# A POST that changes nothing: it renders the text it is given.
-READ_POST = {("POST", "/markdown"), ("POST", "/markup")}
+# A POST that changes nothing: it renders the text it is given, or returns the files it is asked for (a POST only because the list of paths is long).
+READ_POST = {("POST", "/markdown"), ("POST", "/markup"), ("POST", "/repos/{owner}/{repo}/file-contents")}
 
 # Admin tier whatever the method (a read of these shows keys, tokens, hook targets, secrets or runner credentials, or is site administration).
 ADMIN_ANY = re.compile(r"^/admin(/|$)|/hooks(/|$)|/keys(/|$)|/gpg_key|/applications(/|$)|/tokens(/|$)|/actions/(secrets|runners)(/|$)|/push_mirrors(/|$)")
 # Admin tier when the method changes something: who may do what, moving or reaching out from the server, and anything that runs CI.
 ADMIN_WRITE = re.compile(r"/collaborators(/|$)|/branch_protections(/|$)|/teams(/|$)|^/teams(/|$)|/members(/|$)|/transfer$|/actions/|^/repos/migrate$|/mirror-sync$|/rename$|"
-                         r"^/repos/\{owner\}/\{repo\}$|^/orgs/\{org\}$")
+                         r"^/repos/\{owner\}/\{repo\}$|^/orgs/\{org\}$|/tag_protections(/|$)|^/user/blocks/|^/orgs/\{org\}/blocks/|^/user/emails$")
 # Path arguments that are wildcards in Gitea's router (a branch, tag, ref or file path may contain slashes).
 WILDCARD = {"filepath", "branch", "tag", "ref", "basehead", "archive", "head"}
 RESERVED = {"self"}
+# Where Gitea's own description of an argument is wrong or misleading, found by using the tool (the text here replaces it).
+ARG_DESC_OVERRIDES = {
+    ("repo_get_raw_file", "filepath"): "Path of the file in the repository, for example src/main.py (slashes are fine). Name the branch, tag or commit in ref; without it the default branch is used.",
+    ("repo_get_raw_file_or_lfs", "filepath"): "Path of the file in the repository, for example src/main.py (slashes are fine). Name the branch, tag or commit in ref; without it the default branch is used.",
+}
 PY = {"integer": "int", "number": "float", "boolean": "bool", "string": "str", "array": "list", "object": "dict"}
 
 
@@ -106,6 +111,8 @@ def build(repo: Path) -> dict:
                 a = {"arg": arg, "in": loc, "name": prm["name"], "type": pytype(sch), "required": bool(prm.get("required")) or loc == "path", "desc": clean_desc(prm.get("description"))}
                 if sch.get("enum"):
                     a["enum"] = sch["enum"]
+                if (name, prm["name"]) in ARG_DESC_OVERRIDES:
+                    a["desc"] = ARG_DESC_OVERRIDES[(name, prm["name"])]
                 if loc == "path" and prm["name"] in WILDCARD:
                     a["wildcard"] = True
                 args.append(a)

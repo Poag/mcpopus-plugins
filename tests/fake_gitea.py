@@ -107,7 +107,9 @@ def ROUTES(fd: FakeGitea, s: Seen, authed: bool) -> Response:  # noqa: N802
     if p == "/api/v1/repos/old/name":
         return Response(status_code=301, headers={"location": "/api/v1/repos/new/name"})
     if p == "/api/v1/repos/acme/web/pulls/1/merge":
-        return Response(status_code=200)
+        return Response(status_code=204 if m == "GET" else 200)  # GET: "merged" is 204
+    if p == "/api/v1/repos/acme/web/pulls/2/merge" and m == "GET":
+        return js({"message": "not found"}, 404)  # "not merged" (and "no such pull request") are 404
     if p == "/api/v1/notifications":
         return js([])
     if p == "/api/v1/repos/acme/web/hooks":

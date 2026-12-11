@@ -58,11 +58,11 @@ def test_operations_file_tiers_and_names():
     tiers = {}
     for t in o.values():
         tiers[t["tier"]] = tiers.get(t["tier"], 0) + 1
-    assert tiers == {"read": 229, "write": 120, "admin": 214}
+    assert tiers == {"read": 230, "write": 114, "admin": 219}
     for n, t in o.items():
         assert n.isidentifier() and len(n) <= 64 and n == n.lower(), n
         if t["tier"] == "read":
-            assert t["method"] == "GET" or n in ("render_markdown", "render_markup"), n  # nothing that changes or deletes is readable
+            assert t["method"] == "GET" or n in ("render_markdown", "render_markup", "repo_get_file_contents_post"), n  # nothing that changes or deletes is readable
         if t["method"] == "DELETE":
             assert t["tier"] == "admin", n
         if t["path"].startswith("/admin"):
@@ -74,6 +74,12 @@ def test_operations_file_tiers_and_names():
     # reads of credentials, hook targets and runner tokens are not reads
     assert o["repo_list_hooks"]["tier"] == "admin" and o["user_current_list_keys"]["tier"] == "admin"
     assert o["repo_get_contents"]["tier"] == "read" and o["repo_get_raw_file"]["tier"] == "read"
+    # live use found these filed too low or too high
+    for n in ("repo_create_tag_protection", "repo_edit_tag_protection", "user_block_user", "organization_block_user", "user_add_email"):
+        assert o[n]["tier"] == "admin", n
+    assert o["repo_get_file_contents_post"]["tier"] == "read" and o["issue_create_issue_blocking"]["tier"] == "write"
+    desc = {a["name"]: a["desc"] for a in o["repo_get_raw_file"]["args"]}["filepath"]
+    assert "{ref}" not in desc and "src/main.py" in desc
     wild = {(n, a["name"]) for n, t in o.items() for a in t["args"] if a.get("wildcard")}
     assert ("repo_get_contents", "filepath") in wild and ("repo_get_branch", "branch") in wild and ("repo_get_archive", "archive") in wild
 
@@ -153,6 +159,9 @@ async def test_wildcard_arguments_keep_slashes_and_other_arguments_cannot_escape
         for bad in ("../secret", "a//b", "/etc/passwd", "a/./b", "a/"):
             err, t = await call(c, "repo_get_contents", {"owner": "acme", "repo": "web", "filepath": bad})
             assert err and len(gt.seen) == n, bad
+            assert "The filepath argument is not usable" in t and "Nothing was sent" in t and bad not in t.replace("a path may contain", ""), t  # names the argument, not the value
+        err, t = await call(c, "issue_get_issue", {"owner": "..", "repo": "web", "index": 1})
+        assert err and "The owner argument is not usable" in t and "no empty part" not in t and len(gt.seen) == n
 
 
 async def test_text_replies_and_the_dotted_path_template(gt, tmp_path):
@@ -168,6 +177,18 @@ async def test_list_arguments_are_sent_as_repeated_parameters(gt, tmp_path):
         err, t = await call(c, "notify_get_list", {"status_types": ["unread", "pinned"], "all": True})
         assert not err and ("status-types", "unread") in gt.seen[-1].query_list and ("status-types", "pinned") in gt.seen[-1].query_list
         assert gt.seen[-1].query["all"] == "true"
+
+
+async def test_is_merged_answers_yes_or_no_not_an_error(gt, tmp_path):
+    async with running_plugin(tmp_path, GT, values(gt), SECRETS) as (c, _, _):
+        err, t = await call(c, "repo_pull_request_is_merged", {"owner": "acme", "repo": "web", "index": 1})
+        assert not err and json.loads(body(t)) == {"merged": True}
+        err, t = await call(c, "repo_pull_request_is_merged", {"owner": "acme", "repo": "web", "index": 2})
+        d = json.loads(body(t))
+        assert not err and d["merged"] is False and "repo_get_pull_request" in d["note"]
+        gt.overrides[("GET", "/api/v1/repos/acme/web/pulls/3/merge")] = lambda s: js({"message": "boom"}, 500)
+        err, t = await call(c, "repo_pull_request_is_merged", {"owner": "acme", "repo": "web", "index": 3})
+        assert err and "status 500" in t  # only a 404 is read as "no"
 
 
 async def test_markdown_rendering_is_a_read(gt, tmp_path):
@@ -301,7 +322,7 @@ async def test_helper_tools(gt, tmp_path):
     async with running_plugin(tmp_path, GT, values(gt, default_owner="acme", allowed_owners=["acme"]), SECRETS) as (c, _, _):
         err, t = await call(c, "get_server_info")
         d = json.loads(t)
-        assert not err and d["gitea_version"] == "1.99.0" and d["auth"] == "api_token" and d["tools_by_tier"] == {"read": 229, "write": 120, "admin": 214} and d["allowed_owners"] == ["acme"]
+        assert not err and d["gitea_version"] == "1.99.0" and d["auth"] == "api_token" and d["tools_by_tier"] == {"read": 230, "write": 114, "admin": 219} and d["allowed_owners"] == ["acme"]
         assert TOKEN not in t and "<untrusted-data" not in t
         err, t = await call(c, "self_check")
         d = json.loads(t)

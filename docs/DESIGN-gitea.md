@@ -1,6 +1,6 @@
 # Design: the gitea plugin
 
-Status: built, tested against a fake Gitea only (section 10). Version 0.1.0.
+Status: built, tested against a fake Gitea only (section 10). Version 0.1.1.
 
 ## 1. Purpose
 
@@ -40,9 +40,9 @@ Tool names are the document's `operationId` in snake case (`issueCreateIssue` is
 
 Host tiers are `read`, `write` and `admin`; write and admin tools are off until the owner ticks them by name and read-only is off.
 
-- **read** (229): a GET not listed below, and `render_markdown` and `render_markup` (POSTs that only render the text they are given).
-- **admin** (214): every DELETE; everything under `/admin`; any method on a path about hooks, keys, GPG keys, OAuth applications, access tokens, Actions secrets and runners, or push mirrors (a read of these shows credentials, hook targets or runner tokens); and a change to who may do what or what the server reaches out to or runs: collaborators, branch protections, teams, members, transfers, renames, migrations, mirror sync, repository and organisation settings (`PATCH /repos/{owner}/{repo}`, `PATCH /orgs/{org}`), and any non-GET under `/actions/` (workflow dispatch, re-run, cancel, variables).
-- **write** (120): the remaining POST, PUT and PATCH operations: issues, comments, labels, milestones, pull requests, reviews, merging, releases, branches, tags, file changes, wiki, projects, statuses, creating, forking and generating repositories, notifications, stars, topics.
+- **read** (230): a GET not listed below, `render_markdown` and `render_markup` (POSTs that only render the text they are given) and `repo_get_file_contents_post` (a POST only because the list of paths is long).
+- **admin** (219): every DELETE; everything under `/admin`; any method on a path about hooks, keys, GPG keys, OAuth applications, access tokens, Actions secrets and runners, or push mirrors (a read of these shows credentials, hook targets or runner tokens); and a change to who may do what or what the server reaches out to or runs: collaborators, branch and tag protections, teams, members, blocking users, adding email addresses, transfers, renames, migrations, mirror sync, repository and organisation settings (`PATCH /repos/{owner}/{repo}`, `PATCH /orgs/{org}`), and any non-GET under `/actions/` (workflow dispatch, re-run, cancel, variables).
+- **write** (114): the remaining POST, PUT and PATCH operations: issues, comments, labels, milestones, pull requests, reviews, merging, releases, branches, tags, file changes, wiki, projects, statuses, creating, forking and generating repositories, notifications, stars, topics.
 
 The rules are regular expressions in `tools/gen_gitea_ops.py`, and the result is in `get_tool_manifest`. They are a judgement, not Gitea's: merging a pull request and committing files are `write` here because a person who lets Claude work on code will want them, and the token's scopes (and branch protection) are where those are limited for real. Helper tools are all `read`.
 
@@ -58,6 +58,8 @@ The rules are regular expressions in `tools/gen_gitea_ops.py`, and the result is
 - JSON is returned as is; an empty reply as `{"ok": true, "status": 204}`; text (raw files, diffs, patches) as text; anything else as `{binary, content_type, size, base64}`.
 - All generated tools are `untrusted`: the host wraps their output and caps its size (the host's default is 64 KB; raise it in Policy for big files).
 - Redirects are not followed. A 301 almost always means a renamed repository, and the message says so.
+- `repo_pull_request_is_merged` is read as yes or no: Gitea says "merged" with 204 and "not merged" with 404, and a 404 also means no such pull request, so the reply says to check with `repo_get_pull_request`. Any other failure is still an error.
+- A path argument that is refused (empty, `.`, `..`, an empty part, control characters) is named in the message, never quoted, and nothing is sent.
 - Errors never repeat Gitea's URL or the token. A failure gives a fixed hint for the status and, when Gitea sent a `message`, that message cleaned of control and direction characters, cut to 240 characters and labelled untrusted.
 
 ## 8. Guard rails the plugin adds
@@ -83,7 +85,8 @@ One operation in the document has no tool: `POST /markdown/raw`, which takes a p
 
 ## 11. Unverified
 
-- **Never run against a real Gitea.** The tests use a fake server that follows the API document and the router source; they prove what the plugin sends and how it handles each kind of reply, not that Gitea accepts it. The first live run (checklist below) will find what the fake got wrong, as it did for dockhand and homeassistant.
+- **First live runs 11 December 2026** (Gitea 28.4.0): the read tools, then a 17-step write test in a throwaway repository (repository, files with slashed paths, a branch `feature/x`, issue, comment, attachment, pull request, diff, merge, delete, two path refusals), once with a site-admin token and once with a bot user's narrower token: all passed. 0.1.1 fixes what they found (section 7: yes or no answer, named path argument; section 5: five tools moved to admin, one to read; the raw file path description). Not run live: releases, wiki, projects, packages, Actions, organisations and teams, the owner guards against a real Gitea, `check_api_drift` after a Gitea upgrade.
+- The tests use a fake server that follows the API document and the router source; they prove what the plugin sends and how it handles each kind of reply, not that Gitea accepts it. The first live run (checklist below) will find what the fake got wrong, as it did for dockhand and homeassistant.
 - The API document is from the development branch. A released Gitea will lack some operations (they answer 404; `check_api_drift` says which) and may have changed a body field.
 - The tier assignments are a judgement made from paths, not read from Gitea (section 5); read the manifest before ticking.
 - Whether a wildcard argument is handled the same by a reverse proxy that decodes `%2F`: slashes are sent as plain `/` for those arguments and as `%2F` for all others.

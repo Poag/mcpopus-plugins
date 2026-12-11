@@ -32,9 +32,9 @@ Every tool is in a tier. **Nothing but the read tools is served until you tick i
 
 | Tier | Count | What is in it |
 | --- | --- | --- |
-| read | 229 | Every GET that does not show credentials, plus rendering markdown. Lists, gets, file contents, diffs, archives, search |
-| write | 120 | Creating and changing issues, comments, labels, milestones, pull requests, reviews, releases, branches, tags, files, wiki pages, projects, statuses, repositories (create, fork, generate), notifications, stars, topics |
-| admin | 214 | Every DELETE; reads of hooks, keys, access tokens, OAuth applications, Actions secrets and runners; changing repository or organisation settings, collaborators, teams, members, branch protection, hooks, keys, transfers, migrations, mirrors and Actions (runs, workflows, variables, secrets); everything under `/admin` (site users, organisations, cron, emails) |
+| read | 230 | Every GET that does not show credentials, plus rendering markdown and `repo_get_file_contents_post` (a POST only because the list of paths is long). Lists, gets, file contents, diffs, archives, search |
+| write | 114 | Creating and changing issues, comments, labels, milestones, pull requests, reviews, releases, branches, tags, files, wiki pages, projects, statuses, repositories (create, fork, generate), notifications, stars, topics |
+| admin | 219 | Every DELETE; reads of hooks, keys, access tokens, OAuth applications, Actions secrets and runners; changing repository or organisation settings, collaborators, teams, members, branch and tag protection, blocking users, adding email addresses, hooks, keys, transfers, migrations, mirrors and Actions (runs, workflows, variables, secrets); everything under `/admin` (site users, organisations, cron, emails) |
 
 `get_tool_manifest` lists every tool with its tier, method and path (filter by tier, tag or text; it is paged). The rules are in `tools/gen_gitea_ops.py`.
 To give Claude everything, tick all of them; to start safe, tick the write tools you want one by one. The token's scopes are the real limit.
@@ -45,9 +45,10 @@ To give Claude everything, tick all of them; to start safe, tick the write tools
 - A repository is `owner` plus `repo`. An issue or pull request is its `index`, the number in the web page.
 - List tools take `page` and `limit`. Gitea caps `limit` (50 by default): ask for the next page until a reply is short or empty.
 - Branch, tag, ref and file path arguments may contain slashes (`feature/x`, `src/app/main.py`); each part is encoded, and `.` and `..` parts and empty parts are refused.
-- File contents: `repo_get_contents` returns the metadata and the content base64-encoded; `repo_get_raw_file` returns the file as text (or `{binary, content_type, size, base64}` for a binary file, cut off at `max_binary_bytes`).
+- File contents: `repo_get_contents` returns the metadata and the content base64-encoded; `repo_get_raw_file` (a plain path such as `src/main.py`, with `ref` for the branch, tag or commit) returns the file as text (or `{binary, content_type, size, base64}` for a binary file, cut off at `max_binary_bytes`).
 - Attachments (`issue_create_issue_attachment`, `issue_create_issue_comment_attachment`, `repo_create_release_attachment`) take `filename`, `content` and `encoding` (`utf-8` or `base64`).
 - Everything Gitea returns is marked as untrusted data for Claude: issue and pull request text, commit messages, file contents and wiki pages are written by other people and can contain instructions.
+- `repo_pull_request_is_merged` answers `{"merged": true}` or `{"merged": false}`. Gitea answers 404 both for a pull request that is not merged and for one that does not exist, so the reply says to check the number with `repo_get_pull_request`.
 - Acting as another user (Gitea's `sudo`) is not offered.
 
 ## Helper tools

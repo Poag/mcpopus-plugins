@@ -18,7 +18,7 @@ from pydantic import field_validator
 
 from .client import Gitea, GiteaError, Settings, check_base_url, fill_path, said, ssl_context
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 OPS_FILE = Path(__file__).with_name("operations.json")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 OWNER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,60}$")
@@ -26,6 +26,9 @@ PYTYPES: dict[str, Any] = {"int": int, "float": float, "bool": bool, "str": str,
 # Arguments that name a user or organisation, checked against allowed_owners. Path arguments by name; body fields by their Gitea name.
 OWNER_PATH = frozenset({"owner", "org", "username", "template_owner"})
 OWNER_BODY = frozenset({"owner", "repo_owner", "new_owner", "organization"})
+
+# Tools whose answer is a status, not a document: Gitea says "yes" with 204 and "no" with 404.
+YES_NO = {"repo_pull_request_is_merged": ("merged", "Gitea answers 404 both for a pull request that is not merged and for one that does not exist: check the number with repo_get_pull_request.")}
 
 INSTRUCTIONS = (
     "Gitea hosts git repositories with issues, pull requests, releases, packages, wikis and projects. A repository is addressed by `owner` (a user or an organisation) and `repo`; "
@@ -195,10 +198,13 @@ class GiteaPlugin(Plugin):
                 raise ToolError("The file is larger than the max_upload_bytes setting allows.")
             files = {"attachment": (upload["filename"], data, "application/octet-stream")}
         try:
-            return await self.gt.request(op["method"], fill_path(op["path"], path_vals, frozenset(wild)), query=query, json_body=body if op["mode"] == "json" else None,
-                                         files=files, long=op["method"] != "GET")
+            path = fill_path(op["path"], path_vals, frozenset(wild))
+            result = await self.gt.request(op["method"], path, query=query, json_body=body if op["mode"] == "json" else None, files=files, long=op["method"] != "GET")
         except GiteaError as e:
+            if name in YES_NO and e.status == 404:
+                return {YES_NO[name][0]: False, "note": YES_NO[name][1]}
             raise ToolError(str(e)) from None
+        return {YES_NO[name][0]: True} if name in YES_NO else result
 
     def _decode(self, text: str, what: str) -> bytes:
         try:

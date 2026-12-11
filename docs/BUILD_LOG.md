@@ -3,6 +3,25 @@
 Dated entries. "Verified" means the source named was read on the date given. Anything not verified is under "Unverified" and is written
 so that it is easy to change. The host's own log is `docs/BUILD_LOG.md` in the mcpopus repository.
 
+## 2026-12-11: gitea 0.1.1 (first live runs: three fixes and six tier changes)
+
+The connector ran against a real Gitea 28.4.0: the read tools, then a 17-step write test (see DESIGN-gitea.md, section 11), first as a site admin and then as a bot user with narrower token scopes. Every step passed; what the runs showed:
+
+### Fixed
+
+- `repo_pull_request_is_merged` on an unmerged pull request was reported as a generic "no such item" error. It now answers `{"merged": true}` or `{"merged": false, "note": ...}` (the note says a 404 also means no such pull request). Other statuses stay errors.
+- A refused path argument said only "A path argument is empty or not usable". It now names the argument and the rule, and says nothing was sent; the value is not repeated.
+- `repo_get_raw_file` and `repo_get_raw_file_or_lfs` described the path as `{ref}/{filepath}` (Gitea's own text); a plain path plus `ref` is what worked live, so the description now says that.
+- Tiers: `repo_create_tag_protection`, `repo_edit_tag_protection`, `user_block_user`, `organization_block_user` and `user_add_email` moved from write to admin (they change who may do what, or the account); `repo_get_file_contents_post` moved from write to read (it only returns the files asked for). Counts are now 230 read, 114 write, 219 admin.
+
+### Verified
+
+24 tests; 3 mutation checks on the new code (any 5xx read as "no", a 404 left as an error, the argument not named), all caught.
+
+### Not done
+
+`get_tool_manifest` still cannot say which tools the owner has enabled (the plugin does not see the host's Policy). Untick the admin tools you do not need on the host.
+
 ## 2026-12-07: gitea 0.1.0 (new plugin)
 
 A plugin for a Gitea server, built the way dockhand was: one tool per API operation, generated from the project's own API document, tiered read, write and admin.

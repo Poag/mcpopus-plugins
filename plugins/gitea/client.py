@@ -23,7 +23,11 @@ _BIDI = re.compile("[‪-‮⁦-⁩​-‏﻿]")
 
 
 class GiteaError(Exception):
-    """A failure whose message is safe to show."""
+    """A failure whose message is safe to show. `status` is Gitea's HTTP status when the failure is a reply from Gitea."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -80,7 +84,7 @@ def segment(value: Any) -> str:
     """One path segment, percent-encoded so it cannot add a slash, a dot-segment or a query."""
     s = str(value)
     if not s or s in (".", "..") or _CTRL.search(s):
-        raise GiteaError("A path argument is empty or not usable.")
+        raise GiteaError("is empty, is . or .., or contains control characters")
     return quote(s, safe="")
 
 
@@ -88,12 +92,20 @@ def wildcard(value: Any) -> str:
     """A path argument Gitea's router treats as a wildcard (a branch, tag, ref or file path): its slashes stay, but every part is encoded and none may be empty, . or .."""
     s = str(value)
     if _CTRL.search(s) or s.startswith("/") or s.endswith("/"):
-        raise GiteaError("A path argument is empty or not usable.")
+        raise GiteaError("starts or ends with a slash, or contains control characters")
     return "/".join(segment(part) for part in s.split("/"))
 
 
 def fill_path(template: str, values: dict[str, Any], wildcards: frozenset[str] = frozenset()) -> str:
-    return re.sub(r"\{(\w+)\}", lambda m: wildcard(values[m.group(1)]) if m.group(1) in wildcards else segment(values[m.group(1)]), template)
+    def one(m: re.Match) -> str:
+        name = m.group(1)
+        try:
+            return wildcard(values[name]) if name in wildcards else segment(values[name])
+        except GiteaError as e:  # say which argument, and why; the value itself is not repeated
+            extra = " (a path may contain slashes, but no empty part and no . or .. part)" if name in wildcards else ""
+            raise GiteaError(f"The {name} argument is not usable: it {e}{extra}. Nothing was sent.") from None
+
+    return re.sub(r"\{(\w+)\}", one, template)
 
 
 def _query_value(v: Any) -> Any:
@@ -153,7 +165,7 @@ class Gitea:
                  429: "Gitea is rate limiting this client", 500: "Gitea failed while handling the request", 501: "Gitea does not support that",
                  502: "Gitea or a proxy in front of it is not answering", 503: "Gitea is unavailable", 504: "Gitea timed out"}
         head = hints.get(status, "Gitea rejected the request")
-        return GiteaError(f"{head} (status {status})." + (f" Gitea said (untrusted text): {detail}" if detail else ""))
+        return GiteaError(f"{head} (status {status})." + (f" Gitea said (untrusted text): {detail}" if detail else ""), status)
 
     # --------------------------------------------------------------- request
     async def request(self, method: str, path: str, *, query: dict[str, Any] | None = None, json_body: Any = None, files: dict[str, Any] | None = None,

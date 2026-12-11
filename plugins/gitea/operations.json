@@ -11272,7 +11272,7 @@
   "organization_block_user": {
    "method": "PUT",
    "path": "/orgs/{org}/blocks/{username}",
-   "tier": "write",
+   "tier": "admin",
    "tag": "organization",
    "mode": "none",
    "summary": "Block a user",
@@ -13763,7 +13763,7 @@
   "repo_create_tag_protection": {
    "method": "POST",
    "path": "/repos/{owner}/{repo}/tag_protections",
-   "tier": "write",
+   "tier": "admin",
    "tag": "repository",
    "mode": "json",
    "summary": "Create a tag protections for a repository",
@@ -16204,7 +16204,7 @@
   "repo_edit_tag_protection": {
    "method": "PATCH",
    "path": "/repos/{owner}/{repo}/tag_protections/{id}",
-   "tier": "write",
+   "tier": "admin",
    "tag": "repository",
    "mode": "json",
    "summary": "Edit a tag protections for a repository. Only fields that are set will be changed",
@@ -16906,7 +16906,7 @@
   "repo_get_file_contents_post": {
    "method": "POST",
    "path": "/repos/{owner}/{repo}/file-contents",
-   "tier": "write",
+   "tier": "read",
    "tag": "repository",
    "mode": "json",
    "summary": "Get the metadata and contents of requested files",
@@ -17784,7 +17784,7 @@
      "name": "filepath",
      "type": "str",
      "required": true,
-     "desc": "path of the file to get, it should be \"{ref}/{filepath}\". If there is no ref could be inferred, it will be treated as the default branch",
+     "desc": "Path of the file in the repository, for example src/main.py (slashes are fine). Name the branch, tag or commit in ref; without it the default branch is used.",
      "wildcard": true
     },
     {
@@ -17827,7 +17827,7 @@
      "name": "filepath",
      "type": "str",
      "required": true,
-     "desc": "path of the file to get, it should be \"{ref}/{filepath}\". If there is no ref could be inferred, it will be treated as the default branch",
+     "desc": "Path of the file in the repository, for example src/main.py (slashes are fine). Name the branch, tag or commit in ref; without it the default branch is used.",
      "wildcard": true
     },
     {
@@ -22205,7 +22205,7 @@
   "user_add_email": {
    "method": "POST",
    "path": "/user/emails",
-   "tier": "write",
+   "tier": "admin",
    "tag": "user",
    "mode": "json",
    "summary": "Add email addresses",
@@ -22223,7 +22223,7 @@
   "user_block_user": {
    "method": "PUT",
    "path": "/user/blocks/{username}",
-   "tier": "write",
+   "tier": "admin",
    "tag": "user",
    "mode": "none",
    "summary": "Block a user",
