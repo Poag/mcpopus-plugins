@@ -41,6 +41,29 @@ A plugin for a Gitea server, built the way dockhand was: one tool per API operat
 
 Everything against a real Gitea (design section 11 has the first-run checklist); whether the tier rules suit the owner (read `get_tool_manifest` before ticking); behaviour on a released Gitea older than the development branch.
 
+## 2026-12-13: homeassistant 0.13.0 (dev: zones, energy, Assist, find_references, fire_event, reload_integration)
+
+Second release of the second breadth plan (design 9g), on `dev`.
+
+### Added
+
+- Read: `list_zones` (name, radius, people; positions never shown), `get_energy_prefs`, `list_assist_pipelines`, and `find_references` (which automations, scripts and scenes name a visible entity; up to 60 are looked at).
+- `fire_event` (write): one event whose type starts with the owner's prefix, with up to 10 flat fields (no entity ids, no templates, no nesting). Home Assistant's own events cannot be imitated.
+- `reload_integration` (admin): reloads one existing, enabled integration entry by the id `list_integrations` now shows. It cannot add, remove, enable or reconfigure.
+
+### Decisions
+
+- `get_energy_prefs` and the Assist engines are withheld or blanked when they name an entity the policy hides. `find_references` answers for a hidden entity exactly as for a missing one, and never scans automations, scripts or scenes the policy hides.
+- `fire_event` is admin-flagged on the REST side (a non-administrator gets the administrator message, not a token refusal), and uses a write slot, so it counts against `max_writes_per_minute`.
+
+### Verified
+
+23 tests in `tests/test_homeassistant_breadth2.py`; 14 mutation checks (one survived, the administrator message on a refused reload; a test now asserts it).
+
+### Not verified
+
+On the real Home Assistant (checklist 10m): the `energy/get_prefs`, `assist_pipeline/pipeline/list` and config entry reload shapes, and that `fire_event` really needs an administrator there.
+
 ## 2026-12-13: homeassistant 0.12.0 (dev: delete_helper, and eight kinds of helper)
 
 First release of the second breadth plan (design 9g), on the `dev` branch. Alex asked for `delete_helper` after the live test left a helper behind and Alexa kept adding and removing the test entities.

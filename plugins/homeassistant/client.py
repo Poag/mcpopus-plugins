@@ -459,6 +459,14 @@ class HomeAssistant:
                             bad_request=f"Home Assistant could not remove that {kind} (it may no longer exist).")
         self._states = None
 
+    async def fire_event(self, event_type: str, data: dict[str, Any]) -> None:
+        """Fire one event. The caller has validated the type (owner's prefix) and the data."""
+        await self._request("POST", f"/api/events/{quote(event_type, safe='')}", body=data, admin=True)
+
+    async def reload_config_entry(self, entry_id: str) -> None:
+        await self._request("POST", f"/api/config/config_entries/entry/{quote(entry_id, safe='')}/reload", body={}, admin=True,
+                            bad_request="Home Assistant could not reload that integration entry.")
+
     async def check_config(self) -> dict[str, Any]:
         """Home Assistant's own configuration check (administrator-only)."""
         data = await self._request("POST", "/api/config/core/check_config", body={}, admin=True)

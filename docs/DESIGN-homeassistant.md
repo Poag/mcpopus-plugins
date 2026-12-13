@@ -807,6 +807,15 @@ Tick `create_helper` and `delete_helper`. Everything made here is deleted at the
 4. `delete_helper` for each of the four. They disappear from Helpers.
 5. `delete_helper` for `input_boolean.claude_doorbell_chime` only if you want it gone. Try it for a helper of yours that has no `claude_` prefix: refused ("No such helper that this connector may delete").
 
+## 10m. Acceptance checklist for the 0.13.0 tools (Alex, against the real Home Assistant)
+
+1. `list_zones`: your zones with radius and people; no coordinates anywhere in the reply.
+2. `get_energy_prefs`: your Energy dashboard sources, unless one is a hidden entity (then "No energy settings available").
+3. `list_assist_pipelines`: your pipelines, and which is preferred.
+4. `find_references` for `input_boolean.claude_doorbell_chime` and for a light you use in automations: the automations and scripts that name it. For a lock: "No references found."
+5. `fire_event` (tick it) `claude_check`: it works; `homeassistant_start` and `call_service` are refused. Developer tools, Events can listen for `claude_check` to see it arrive.
+6. `list_integrations` shows an `id` for each entry. `reload_integration` (tick it) with the id of an integration that is not mission critical, such as a small custom one: "Asked Home Assistant to reload". An unknown id, and a disabled entry, are refused.
+
 ## 11. Live check results
 
 10 November 2026, plugin 0.4.x on Alex's host, definition tools, by the 12-step prompt: steps 1 to 7 and 9 to 11 passed (read a definition, create, read back, update, delete, the prefix rule, clean-up).

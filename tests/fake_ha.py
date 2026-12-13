@@ -150,6 +150,8 @@ class FakeHA:
         self.item_configs: dict[str, dict[str, dict]] = {"script": {}, "scene": {}}
         self.item_saved: list[tuple[str, dict]] = []
         self.check_calls = 0
+        self.events: list[tuple[str, dict]] = []
+        self.entry_reloads: list[str] = []
         self.check_open = False  # let a non-administrator pass the config check, to test the refusal of the service itself
         self.check_result: dict = {"result": "valid", "errors": None}
         self.template_calls: list[str] = []
@@ -165,7 +167,7 @@ class FakeHA:
             Route("/api/history/period", self._hist), Route("/api/history/period/{ts:path}", self._hist),
             Route("/api/logbook", self._log), Route("/api/logbook/{ts:path}", self._log),
             Route("/api/services", self._services), Route("/api/services/{d}/{s}", self._call, methods=["POST"]),
-            Route("/api/template", self._template, methods=["POST"]), Route("/api/events/{e}", self._event, methods=["POST"]),
+            Route("/api/template", self._template, methods=["POST"]), Route("/api/events/{e}", self._event, methods=["POST"]), Route("/api/config/config_entries/entry/{eid}/reload", self._reload_entry, methods=["POST"]),
             Route("/api/config/automation/config/{cid}", self._autocfg, methods=["GET", "POST", "DELETE"]),
             Route("/api/error_log", self._errlog), Route("/api/calendars/{eid}", self._calendar), Route("/api/config/core/check_config", self._check, methods=["POST"]),
             Route("/api/config/script/config/{cid}", self._itemcfg, methods=["GET", "POST", "DELETE"], name="script"),
@@ -295,7 +297,16 @@ class FakeHA:
         return JSONResponse({"result": "ok"})
 
     async def _event(self, r):
-        return await self._gate(r) or JSONResponse({"message": "fired"})
+        if (g := await self._gate(r, admin=True)) is not None:
+            return g
+        self.events.append((r.path_params["e"], await r.json()))
+        return JSONResponse({"message": f"Event {r.path_params['e']} fired."})
+
+    async def _reload_entry(self, r):
+        if (g := await self._gate(r, admin=True)) is not None:
+            return g
+        self.entry_reloads.append(r.path_params["eid"])
+        return JSONResponse({"require_restart": False})
 
     async def _autocfg(self, r):
         if (g := await self._gate(r, admin=True)) is not None:

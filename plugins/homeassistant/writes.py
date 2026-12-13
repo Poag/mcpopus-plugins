@@ -15,7 +15,7 @@ from mcpopus.plugin import ToolError, tool
 from . import text as tx
 from .automations import ID_BODY, Context, DefinitionError, build_scene, build_script, stored_sequence_problem
 from .helpers import KINDS
-from .policy import domain_of, writable
+from .policy import check_service_data, domain_of, writable
 
 MAX_BULK = 10
 
@@ -282,3 +282,24 @@ class WriteTools:
         self.ctx.logger.info("helper deleted: %s", eid)
         self._count("helper_deletes")
         return f"Deleted the helper {eid}. Anything that used it will now show it as missing."
+
+    # ----------------------------------------------------------------- events
+    @tool(tier="write", untrusted=True)
+    async def fire_event(self, event_type: str, data: dict | None = None) -> str:
+        """Fire one event on Home Assistant's event bus, for an automation of the owner's to react to. The event type must start with the owner's prefix (default claude_), for example claude_movie_night. data is optional: up to 10 simple fields (text, numbers, true or false), no entity ids and no templates. Needs the token's user to be an administrator."""
+        cfg = self.ctx.config
+        et = str(event_type or "").strip().lower()
+        if not re.fullmatch(re.escape(cfg.claude_prefix) + ID_BODY, et):
+            raise ToolError(f"event_type must start with {cfg.claude_prefix} followed by 1 to 40 lower-case letters, digits or underscores (for example {cfg.claude_prefix}movie_night). "
+                            "Only events named that way can be fired by this connector, so it cannot imitate Home Assistant's own events.")
+        data = {} if data is None else data
+        problem = check_service_data(data, "")
+        if problem:
+            raise ToolError(problem.replace("data may not name targets (entity_id, area_id, device_id, label_id, floor_id or target). Use the entity_id argument for the one entity to change.", "data may not name targets."))
+        if any(isinstance(v, (dict, list)) or (isinstance(v, str) and ("{{" in v or "{%" in v)) for v in data.values()):
+            raise ToolError("data holds simple values only (text, numbers, true or false), with no templates.")
+        self._take_write_slot()
+        await self._guard(self.ha.fire_event(et, data))
+        self.ctx.logger.info("event fired: %s", et)
+        self._count("events_fired")
+        return f"Fired the event {et}" + (f" with {len(data)} field(s)." if data else ".") + " Whether anything reacted depends on the owner's automations; check list_automations or the logbook."
