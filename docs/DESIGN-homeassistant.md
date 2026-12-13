@@ -826,6 +826,16 @@ Tick the six tools. Everything made here is deleted at the end.
 4. `save_area` with `area_id claude_check_area` and name `claude_check_area_two`: renamed.
 5. Delete the three with `delete_area`, `delete_floor`, `delete_zone`. They disappear.
 
+## 10o. Acceptance checklist for dashboards and entity names (Alex, against the real Home Assistant)
+
+Tick the four tools. Everything made here is deleted at the end.
+
+1. `save_dashboard` id `check`, title `Claude check`, one view with an `entities` card for two lights you can see. A dashboard `claude-check` appears in the sidebar and opens with that card.
+2. `save_dashboard` again with a different title and a `gauge` card for a temperature sensor: the same dashboard is updated.
+3. Refusals (nothing changes): a card with `tap_action`; a `markdown` card with `{{ now() }}`; a card for a lock; a card type `custom:foo`.
+4. `delete_dashboard` for `energy-use` (or any of your dashboards): refused. `delete_dashboard` `check`: gone.
+5. Create a helper with `create_helper` named `check_name`; `set_entity_name` to `Claude check helper`; `set_entity_area` to one of your areas, then with no area. Try both on one of your own helpers without the prefix: refused. Delete the helper with `delete_helper`.
+
 ## 11. Live check results
 
 10 November 2026, plugin 0.4.x on Alex's host, definition tools, by the 12-step prompt: steps 1 to 7 and 9 to 11 passed (read a definition, create, read back, update, delete, the prefix rule, clean-up).

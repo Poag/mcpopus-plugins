@@ -41,6 +41,33 @@ A plugin for a Gitea server, built the way dockhand was: one tool per API operat
 
 Everything against a real Gitea (design section 11 has the first-run checklist); whether the tier rules suit the owner (read `get_tool_manifest` before ticking); behaviour on a released Gitea older than the development branch.
 
+## 2026-12-13: homeassistant 0.15.0 (dev: dashboards, and renaming Claude's own entities)
+
+Last release of the second breadth plan (design 9g), on `dev`.
+
+### Added
+
+- `save_dashboard` (write) and `delete_dashboard` (admin). The dashboard's address starts with the owner's prefix, with hyphens (Home Assistant needs one in an address): `claude-movie-night`. Its views are built from a strict whitelist in the new `dashboards.py`: up to 5 views of up to 20 cards; card types `entities`, `glance`, `tile`, `gauge`, `thermostat`, `history-graph`, `markdown`; only visible entities; no templates, no tap actions, no custom cards. An unknown field is refused by name.
+- `set_entity_name` and `set_entity_area` (write): only an entity that is visible, has a registry entry, and whose id starts with the owner's prefix. The id never changes.
+
+### Decisions
+
+- The owner's dashboards cannot be changed or deleted, because the address must start with the prefix and the list is checked for that exact address.
+- A dashboard may only show entities the plugin can see, so it can never put a hidden entity on a screen; the owner's own taps on it use the owner's own login, not Claude's.
+- The entity tools do not offer labels or categories: a label could include an owner's entity, which is not Claude's to change.
+
+### Verified
+
+36 tests in `tests/test_homeassistant_ui.py`; 19 mutation checks (one survived, the administrator flag on the save step, and a new test covers it; one mutation was a no-op and was dropped).
+
+### Not verified
+
+On the real Home Assistant (checklist 10o): the `lovelace/dashboards/*` and `lovelace/config/save` commands, that a dashboard saved this way opens, and the entity registry update fields.
+
+## 2026-12-13: summary of the 0.12 to 0.15 build
+
+Four releases on `dev`, 14 new tools plus a changed one (`create_helper` now has eight kinds): `delete_helper`; `list_zones`, `get_energy_prefs`, `list_assist_pipelines`, `find_references`; `fire_event`, `reload_integration`; areas, floors and zones; dashboards; entity names and areas. 93 tests and 83 mutation checks were added. Nothing is merged to `main`, and none of it has been run on the real Home Assistant.
+
 ## 2026-12-13: homeassistant 0.14.0 (dev: areas, floors and zones in Claude's own namespace)
 
 Third release of the second breadth plan (design 9g), on `dev`.

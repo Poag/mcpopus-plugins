@@ -22,6 +22,7 @@ from .automations import ID_BODY, Context, DefinitionError, build_config, defini
 from .reads import ReadTools
 from .writes import WriteTools
 from .admin import AdminTools
+from .ui import UiTools
 from .helpers import HelperError, build_fields
 from .client import HAError, HelperRefused, HomeAssistant, RegistryUnavailable, Settings, check_base_url, ssl_context
 from .policy import ENTITY_RE, OWN_HELPER_SERVICES, SERVICE_RE, EntityPolicy, check_service_data, domain_of, is_own_helper, norm_glob, writable
@@ -197,7 +198,7 @@ def _iso(d: datetime) -> str:
     return d.astimezone(UTC).replace(microsecond=0).isoformat()
 
 
-class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, Plugin):
+class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, UiTools, Plugin):
     def __init__(self, ctx, http: httpx2.AsyncClient) -> None:
         super().__init__(ctx)
         cfg = ctx.config

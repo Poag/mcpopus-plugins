@@ -14,6 +14,8 @@ From 0.10.0 Claude can also save, run and delete its own scripts and scenes (ids
 
 From 0.11.0 nine administrator tools (system health, integrations, error log, config check, reload, backups, update install, restart) are available, each off until ticked and each doing one narrow, fixed thing.
 
+From 0.12.0 (on the dev branch) helpers come in eight kinds and can be deleted (only those Claude created), and Claude can fire prefixed events, reload integrations, create and remove its own areas, floors, zones and dashboards, and rename or move its own entities. All of it follows the same rules: off until ticked, the owner's prefix, and the owner's own items never touched (design section 9g).
+
 Automations can be listed, triggered (conditions respected), enabled and disabled when they are in a Home Assistant category the owner names.
 
 If the token's user is an administrator (use a dedicated one, marked local access only in Home Assistant) it can also read automation definitions and create, replace or delete automations whose id starts with a prefix (default `claude_`), within a strict subset and starting disabled.
