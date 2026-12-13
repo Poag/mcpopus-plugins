@@ -797,6 +797,16 @@ Tick the nine tools of 9f (0.11.0) under Policy, one run at a time if you prefer
 8. With a non-administrator token: every tool above refuses with the administrator message, and `status` still works.
 9. `restart_home_assistant` without `confirm`: refused. With `confirm: true`: Home Assistant restarts.
 
+## 10l. Acceptance checklist for helper kinds and `delete_helper` (Alex, against the real Home Assistant)
+
+Tick `create_helper` and `delete_helper`. Everything made here is deleted at the end, so nothing is left in Home Assistant or Alexa. If Alexa exposes new entities by itself, switch that off first (or expect a short burst of add and remove).
+
+1. `create_helper` `kind input_number`, `helper_id check_number`, options min 0, max 10, step 1. It appears in Settings, Devices and services, Helpers, in the Claude category.
+2. The same for `input_select` (two choices), `counter` and `timer` (duration 00:00:10). Each is named `claude_check_...`.
+3. Refusals (nothing is created): `kind light`; `input_number` with min 5 and max 5; `input_select` with one choice.
+4. `delete_helper` for each of the four. They disappear from Helpers.
+5. `delete_helper` for `input_boolean.claude_doorbell_chime` only if you want it gone. Try it for a helper of yours that has no `claude_` prefix: refused ("No such helper that this connector may delete").
+
 ## 11. Live check results
 
 10 November 2026, plugin 0.4.x on Alex's host, definition tools, by the 12-step prompt: steps 1 to 7 and 9 to 11 passed (read a definition, create, read back, update, delete, the prefix rule, clean-up).

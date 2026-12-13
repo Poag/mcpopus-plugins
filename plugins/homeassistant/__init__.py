@@ -22,6 +22,7 @@ from .automations import ID_BODY, Context, DefinitionError, build_config, defini
 from .reads import ReadTools
 from .writes import WriteTools
 from .admin import AdminTools
+from .helpers import HelperError, build_fields
 from .client import HAError, HelperRefused, HomeAssistant, RegistryUnavailable, Settings, check_base_url, ssl_context
 from .policy import ENTITY_RE, OWN_HELPER_SERVICES, SERVICE_RE, EntityPolicy, check_service_data, domain_of, is_own_helper, norm_glob, writable
 
@@ -763,19 +764,22 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, Plugin):
 
     # ---------------------------------------------------------------- helpers
     @tool(tier="write")
-    async def create_helper(self, helper_id: str, initial: bool = False) -> str:
-        """Create one on/off helper (an input_boolean) named with the owner's prefix and put it in the owner's category (created first in the helpers place if it does not exist). helper_id is the name after the prefix, for example doorbell_chime (lower-case letters, digits and single underscores, up to 40). initial is whether it starts on (default off). It does not become something Claude may change until the owner allows it. Needs the token's user to be an administrator."""
+    async def create_helper(self, helper_id: str, initial: bool = False, kind: str = "input_boolean", options: dict | None = None) -> str:
+        """Create one helper named with the owner's prefix and put it in the owner's category (created first in the helpers place if it does not exist). helper_id is the name after the prefix, for example doorbell_chime (lower-case letters, digits and single underscores, up to 40). kind is input_boolean (default: an on/off switch; initial is whether it starts on), input_number (options min, max, step, mode, unit_of_measurement, initial), input_text (min, max, initial), input_select (options, initial; options is the list of choices), input_datetime (has_date, has_time), input_button, counter (initial, step, minimum, maximum) or timer (duration). It does not become something Claude may change until the owner allows it. Needs the token's user to be an administrator."""
         cfg = self.ctx.config
         if not cfg.claude_category:
             raise ToolError("Creating helpers is not set up: the owner has not named a category in the claude_category setting.")
-        if not isinstance(initial, bool):
-            raise ToolError("initial must be true or false.")
+        kind = str(kind or "").strip().lower()
+        try:
+            fields = build_fields(kind, options, initial)
+        except HelperError as e:
+            raise ToolError(str(e)) from None
         hid = str(helper_id or "").strip().lower()
         if not re.fullmatch(r"[a-z0-9]+(_[a-z0-9]+)*", hid) or len(hid) > 40:
             raise ToolError(f"helper_id is 1 to 40 lower-case letters, digits and single underscores, with none at the start or end (for example doorbell_chime). "
-                            f"The helper will be input_boolean.{cfg.claude_prefix}<helper_id>.")
+                            f"The helper will be {kind}.{cfg.claude_prefix}<helper_id>.")
         name = cfg.claude_prefix + hid
-        eid = f"input_boolean.{name}"
+        eid = f"{kind}.{name}"
         if not re.fullmatch(r"[a-z0-9]+(_[a-z0-9]+)*", name) or not ENTITY_RE.fullmatch(eid):
             raise ToolError("The claude_prefix setting and that helper_id do not make a valid name.")
         rule = self.policy.hidden_by(eid)
@@ -786,7 +790,7 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, Plugin):
             raise ToolError("A helper or entity with that id already exists, or cannot be created. Choose a different helper_id.")
         self._take_write_slot()
         try:
-            made = await self._guard(self.ha.create_helper(name, initial, cfg.claude_category))
+            made = await self._guard(self.ha.create_helper(name, fields, cfg.claude_category, kind))
         except HelperRefused as e:
             raise ToolError(str(e)) from None
         self.ctx.logger.info("helper created: %s (category %s)", made["entity_id"], "assigned" if made["categorised"] else "NOT assigned")
@@ -794,7 +798,7 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, Plugin):
         if stats is not None:
             stats.count("helpers_created", 1)
         shown = made["entity_id"]
-        lines = [f"Created the helper {shown} ({'on' if initial else 'off'} to start)."]
+        lines = [f"Created the helper {shown} ({'on' if initial else 'off'} to start)." if kind == "input_boolean" else f"Created the helper {shown}."]
         if made["category_created"]:
             lines.append(f"There was no helper category named {tx.clean(cfg.claude_category, 80)}, so it was created first (a category in the helpers place only; automations have their own).")
         if shown != eid:
@@ -811,7 +815,8 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, Plugin):
             lines.append("It matches write_entity_allowlist, so an allowed service can change it.")
         else:
             lines.append("It does not match write_entity_allowlist, so Claude cannot change it or use it in an automation action yet. To allow that, the owner adds "
-                         f"{shown} (or input_boolean.{cfg.claude_prefix}*) to write_entity_allowlist and the services to allowed_services.")
+                         f"{shown} (or {kind}.{cfg.claude_prefix}*) to write_entity_allowlist and the services to allowed_services.")
+        lines.append("delete_helper (if the owner allows it) removes a helper Claude created.")
         return "\n".join(lines)
 
     def _brief(self, s: dict) -> str:

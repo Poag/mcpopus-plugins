@@ -41,6 +41,29 @@ A plugin for a Gitea server, built the way dockhand was: one tool per API operat
 
 Everything against a real Gitea (design section 11 has the first-run checklist); whether the tier rules suit the owner (read `get_tool_manifest` before ticking); behaviour on a released Gitea older than the development branch.
 
+## 2026-12-13: homeassistant 0.12.0 (dev: delete_helper, and eight kinds of helper)
+
+First release of the second breadth plan (design 9g), on the `dev` branch. Alex asked for `delete_helper` after the live test left a helper behind and Alexa kept adding and removing the test entities.
+
+### Added
+
+- `delete_helper` (admin): deletes a helper only if its id starts with the owner's prefix AND it is in the owner's helpers category (so a helper the owner made by hand is never deletable, even one named like Claude's). The helper must be visible, must be one Home Assistant stores itself (a YAML helper has no item to delete, so it is refused), and every refusal gives one answer.
+- `create_helper` takes `kind`: `input_boolean` (default, as before), `input_number`, `input_text`, `input_select`, `input_datetime`, `input_button`, `counter`, `timer`, with an `options` object checked field by field in the new `helpers.py` (ranges, number of steps, choices, durations; no templates; an unknown option is refused by name).
+
+### Decisions
+
+- The helper's item id is read from the entity registry (`unique_id`) and must appear in the helper list of its kind before the delete command is sent. Nothing is deleted by guessing an id.
+- `initial` still means "starts on" and is only for `input_boolean`; other kinds put their initial value in `options`.
+- The fake Home Assistant now handles create, list and delete for all eight kinds.
+
+### Verified
+
+41 tests in `tests/test_homeassistant_helper_kinds.py` (plus the older helper tests unchanged); 19 mutation checks, 2 found gaps that new tests now cover (no category setting; a prefixed entity of a non-helper domain).
+
+### Not verified
+
+On the real Home Assistant: the create and delete commands for the seven new kinds (only `input_boolean` has been run live), and the `unique_id` of a helper's registry entry matching its item id.
+
 ## 2026-12-01: homeassistant 0.11.2 (create_backup: current Home Assistant needs the backup locations)
 
 First live run of the write and admin tools (plugin 0.11.1, Home Assistant 2026.11.3). Everything worked except `create_backup`, which Home Assistant rejected: since 2025 `backup/generate` needs `agent_ids`, the list of backup locations.

@@ -14,6 +14,7 @@ from mcpopus.plugin import ToolError, tool
 
 from . import text as tx
 from .automations import ID_BODY, Context, DefinitionError, build_scene, build_script, stored_sequence_problem
+from .helpers import KINDS
 from .policy import domain_of, writable
 
 MAX_BULK = 10
@@ -250,3 +251,34 @@ class WriteTools:
         self.ctx.logger.info("label deleted: %s", lid)
         self._count("label_deletes")
         return f"Deleted the label {lid}."
+
+    # ---------------------------------------------------------------- helpers
+    @tool(tier="admin")
+    async def delete_helper(self, entity_id: str) -> str:
+        """Delete a helper that Claude created: its id starts with the owner's prefix AND it is in the owner's helpers category. A helper the owner made, even one named with the prefix, is not deletable here. Anything that uses the helper (automations, scripts, dashboards) will then show it as missing. This cannot be undone. Needs the token's user to be an administrator."""
+        cfg = self.ctx.config
+        eid = self._entity_id(entity_id)
+        kind = domain_of(eid)
+        refuse = "No such helper that this connector may delete (only helpers Claude created: named with the owner's prefix and in the owner's helpers category)."
+        if kind not in KINDS:
+            raise ToolError("entity_id must be a helper: " + ", ".join(KINDS) + ".")
+        if not cfg.claude_category or not eid.split(".", 1)[1].startswith(cfg.claude_prefix):
+            return self._refuse(refuse)
+        if eid not in await self._visible_states_guarded():
+            return self._refuse(refuse)  # hidden, missing and not Claude's all give one answer
+        reg = await self._guard(self.ha.registry())
+        category = reg.helper_categories.get(reg.entity_helper_category.get(eid, ""), "")
+        if category.casefold() != cfg.claude_category.casefold():
+            return self._refuse(refuse)
+        entry = await self._guard(self.ha.ws_result({"type": "config/entity_registry/get", "entity_id": eid}, missing_ok=True))
+        item_id = entry.get("unique_id") if isinstance(entry, dict) else None
+        if not isinstance(item_id, str) or not re.fullmatch(r"[a-z0-9_]{1,128}", item_id):
+            return self._refuse(refuse)
+        items = await self._guard(self.ha.ws_result({"type": f"{kind}/list"}, admin=True))
+        if not isinstance(items, list) or not any(isinstance(i, dict) and i.get("id") == item_id for i in items):
+            return self._refuse(refuse)  # a helper defined in YAML cannot be deleted this way
+        self._take_write_slot()
+        await self._guard(self.ha.ws_result({"type": f"{kind}/delete", f"{kind}_id": item_id}, admin=True))
+        self.ctx.logger.info("helper deleted: %s", eid)
+        self._count("helper_deletes")
+        return f"Deleted the helper {eid}. Anything that used it will now show it as missing."
