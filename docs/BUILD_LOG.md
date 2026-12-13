@@ -41,6 +41,28 @@ A plugin for a Gitea server, built the way dockhand was: one tool per API operat
 
 Everything against a real Gitea (design section 11 has the first-run checklist); whether the tier rules suit the owner (read `get_tool_manifest` before ticking); behaviour on a released Gitea older than the development branch.
 
+## 2026-12-13: homeassistant 0.14.0 (dev: areas, floors and zones in Claude's own namespace)
+
+Third release of the second breadth plan (design 9g), on `dev`.
+
+### Added
+
+`save_area`, `save_floor`, `save_zone` (write) and `delete_area`, `delete_floor`, `delete_zone` (admin). A name must start with the owner's prefix, and only items whose current name starts that way can be changed or deleted, so the owner's own areas, floors and zones can never be touched. An area may be put on any existing floor. A zone's position is validated (latitude, longitude, radius 1 to 10000 m) and is never returned by any tool.
+
+### Decisions
+
+- The names are the mark, as the plan said (areas, floors and zones have no id the owner controls). Home Assistant slugs the name into the id, so the ids also start with the prefix.
+- The numbers take wide types (`float | bool | str`, `bool | int | str`) so the MCP layer cannot turn `true` into 1 or `"yes"` into a boolean before the plugin's own check sees it (the same slip as in 0.11.0, found again by a test).
+- `_label_name` became `_prefixed_name(name, what)`, with the label messages unchanged.
+
+### Verified
+
+27 tests in `tests/test_homeassistant_structure.py`; 17 mutation checks (4 found gaps first: a name that was refused only for being short, and three missing duplicate and type cases; all now caught).
+
+### Not verified
+
+On the real Home Assistant (checklist 10n): the area, floor and zone registry commands (`config/area_registry/*`, `config/floor_registry/*`, `zone/*`) and the shape of the replies.
+
 ## 2026-12-13: homeassistant 0.13.0 (dev: zones, energy, Assist, find_references, fire_event, reload_integration)
 
 Second release of the second breadth plan (design 9g), on `dev`.

@@ -213,12 +213,16 @@ class WriteTools:
         return "\n".join([f"Made {len(lines)} calls.", *lines])
 
     # ---------------------------------------------------------------------- labels
-    def _label_name(self, name: str) -> str:
+    def _prefixed_name(self, name: str, what: str) -> str:
+        """A name Claude may give to a label, area, floor or zone: it must start with the owner's prefix, so Claude's items are clearly Claude's."""
         name = str(name or "").strip()
         prefix = self.ctx.config.claude_prefix
         if not name.lower().startswith(prefix) or len(name) > 60 or len(name) <= len(prefix) or re.search(r"[\x00-\x1f\x7f]", name) or "{{" in name or "{%" in name:
-            raise ToolError(f"A label's name must start with {prefix} (so it is clearly Claude's), have something after it, be at most 60 characters, and have no control characters or templates.")
+            raise ToolError(f"A {what}'s name must start with {prefix} (so it is clearly Claude's), have something after it, be at most 60 characters, and have no control characters or templates.")
         return name
+
+    def _label_name(self, name: str) -> str:
+        return self._prefixed_name(name, "label")
 
     @tool(tier="write", untrusted=True)
     async def save_label(self, name: str, description: str = "") -> str:
@@ -303,3 +307,121 @@ class WriteTools:
         self.ctx.logger.info("event fired: %s", et)
         self._count("events_fired")
         return f"Fired the event {et}" + (f" with {len(data)} field(s)." if data else ".") + " Whether anything reacted depends on the owner's automations; check list_automations or the logbook."
+
+    # ------------------------------------------------- areas, floors and zones
+    def _is_claudes(self, name: str) -> bool:
+        return str(name or "").casefold().startswith(self.ctx.config.claude_prefix.casefold())
+
+    @staticmethod
+    def _code(value: str, what: str) -> str:
+        v = str(value or "").strip().lower()
+        if v and not re.fullmatch(r"[a-z0-9_]{1,80}", v):
+            raise ToolError(f"{what} is as shown by the list tools (lower-case letters, digits and underscores).")
+        return v
+
+    @tool(tier="write", untrusted=True)
+    async def save_area(self, name: str, area_id: str = "", floor_id: str = "") -> str:
+        """Create an area, or with area_id rename or move one. Its name must start with the owner's prefix (default claude_), and only areas already named that way can be changed, so the owner's own areas are never touched. floor_id (from list_floors) puts it on a floor. Needs the token's user to be an administrator."""
+        name, area_id, floor_id = self._prefixed_name(name, "area"), self._code(area_id, "area_id"), self._code(floor_id, "floor_id")
+        reg = await self._guard(self.ha.registry())
+        if floor_id and floor_id not in reg.floors:
+            raise ToolError("No such floor. Use an id from list_floors.")
+        if area_id and (area_id not in reg.areas or not self._is_claudes(reg.areas[area_id])):
+            return self._refuse("No such area that this connector may change (only areas named with the owner's prefix can be changed).")
+        if any(n.casefold() == name.casefold() and a != area_id for a, n in reg.areas.items()):
+            raise ToolError("An area with that name already exists.")
+        self._take_write_slot()
+        extra = {"floor_id": floor_id} if floor_id else {}
+        made = await self._guard(self.ha.ws_result({"type": "config/area_registry/update", "area_id": area_id, "name": name, **extra} if area_id
+                                                   else {"type": "config/area_registry/create", "name": name, **extra}, admin=True))
+        self.ctx.logger.info("area %s: %s", "updated" if area_id else "created", name)
+        self._count("area_saves")
+        shown = made.get("area_id") if isinstance(made, dict) else area_id
+        return f"{'Updated' if area_id else 'Created'} the area {tx.clean(name, 80)} (id {tx.clean(shown or 'unknown', 60)})."
+
+    @tool(tier="admin")
+    async def delete_area(self, area_id: str) -> str:
+        """Delete an area whose name starts with the owner's prefix (default claude_). Others cannot be deleted. Entities and devices in it are left without an area. Needs the token's user to be an administrator."""
+        aid = self._code(area_id, "area_id")
+        reg = await self._guard(self.ha.registry())
+        if not aid or aid not in reg.areas or not self._is_claudes(reg.areas[aid]):
+            return self._refuse("No such area that this connector may delete (only areas named with the owner's prefix can be deleted).")
+        self._take_write_slot()
+        await self._guard(self.ha.ws_result({"type": "config/area_registry/delete", "area_id": aid}, admin=True))
+        self.ctx.logger.info("area deleted: %s", aid)
+        self._count("area_deletes")
+        return f"Deleted the area {aid}."
+
+    @tool(tier="write", untrusted=True)
+    async def save_floor(self, name: str, floor_id: str = "", level: int | bool | str | None = None) -> str:
+        """Create a floor, or with floor_id rename one. Its name must start with the owner's prefix (default claude_), and only floors already named that way can be changed. level is the storey number (0 is ground, -1 is a basement). Needs the token's user to be an administrator."""
+        name, floor_id = self._prefixed_name(name, "floor"), self._code(floor_id, "floor_id")
+        if level is not None and (isinstance(level, bool) or not isinstance(level, int) or not -20 <= level <= 200):
+            raise ToolError("level is a whole number from -20 to 200.")
+        reg = await self._guard(self.ha.registry())
+        if floor_id and (floor_id not in reg.floors or not self._is_claudes(reg.floors[floor_id]["name"])):
+            return self._refuse("No such floor that this connector may change (only floors named with the owner's prefix can be changed).")
+        if any(f["name"].casefold() == name.casefold() and i != floor_id for i, f in reg.floors.items()):
+            raise ToolError("A floor with that name already exists.")
+        self._take_write_slot()
+        extra = {"level": level} if level is not None else {}
+        made = await self._guard(self.ha.ws_result({"type": "config/floor_registry/update", "floor_id": floor_id, "name": name, **extra} if floor_id
+                                                   else {"type": "config/floor_registry/create", "name": name, **extra}, admin=True))
+        self.ctx.logger.info("floor %s: %s", "updated" if floor_id else "created", name)
+        self._count("floor_saves")
+        shown = made.get("floor_id") if isinstance(made, dict) else floor_id
+        return f"{'Updated' if floor_id else 'Created'} the floor {tx.clean(name, 80)} (id {tx.clean(shown or 'unknown', 60)})."
+
+    @tool(tier="admin")
+    async def delete_floor(self, floor_id: str) -> str:
+        """Delete a floor whose name starts with the owner's prefix (default claude_). Others cannot be deleted. Areas on it are kept, with no floor. Needs the token's user to be an administrator."""
+        fid = self._code(floor_id, "floor_id")
+        reg = await self._guard(self.ha.registry())
+        if not fid or fid not in reg.floors or not self._is_claudes(reg.floors[fid]["name"]):
+            return self._refuse("No such floor that this connector may delete (only floors named with the owner's prefix can be deleted).")
+        self._take_write_slot()
+        await self._guard(self.ha.ws_result({"type": "config/floor_registry/delete", "floor_id": fid}, admin=True))
+        self.ctx.logger.info("floor deleted: %s", fid)
+        self._count("floor_deletes")
+        return f"Deleted the floor {fid}."
+
+    async def _own_zones(self) -> dict[str, dict]:
+        zones = await self._guard(self.ha.ws_result({"type": "zone/list"}, admin=True))
+        return {z["id"]: z for z in zones if isinstance(z, dict) and isinstance(z.get("id"), str)} if isinstance(zones, list) else {}
+
+    @tool(tier="write", untrusted=True)
+    async def save_zone(self, name: str, latitude: float | bool | str, longitude: float | bool | str, radius: float | bool | str = 100, passive: bool | int | str = False, zone_id: str = "") -> str:  # wide types: the MCP layer would turn true or "yes" into a number or boolean
+        """Create a zone, or with zone_id change one. Its name must start with the owner's prefix (default claude_), and only zones already named that way can be changed. radius is in metres (1 to 10000). The position is never shown back by any tool. Creating a zone does not create anything that reacts to it. Needs the token's user to be an administrator."""
+        name, zone_id = self._prefixed_name(name, "zone"), self._code(zone_id, "zone_id")
+        for v, what, lim in ((latitude, "latitude", 90), (longitude, "longitude", 180)):
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or abs(v) > lim:
+                raise ToolError(f"{what} is a number between -{lim} and {lim}.")
+        if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not 1 <= radius <= 10_000:
+            raise ToolError("radius is a number of metres from 1 to 10000.")
+        if not isinstance(passive, bool):
+            raise ToolError("passive must be true or false.")
+        zones = await self._own_zones()
+        if zone_id and (zone_id not in zones or not self._is_claudes(zones[zone_id].get("name", ""))):
+            return self._refuse("No such zone that this connector may change (only zones named with the owner's prefix can be changed).")
+        if any(str(z.get("name", "")).casefold() == name.casefold() and i != zone_id for i, z in zones.items()):
+            raise ToolError("A zone with that name already exists.")
+        fields = {"name": name, "latitude": latitude, "longitude": longitude, "radius": radius, "passive": passive}
+        self._take_write_slot()
+        made = await self._guard(self.ha.ws_result({"type": "zone/update", "zone_id": zone_id, **fields} if zone_id else {"type": "zone/create", **fields}, admin=True))
+        self.ctx.logger.info("zone %s: %s", "updated" if zone_id else "created", name)
+        self._count("zone_saves")
+        shown = made.get("id") if isinstance(made, dict) else zone_id
+        return f"{'Updated' if zone_id else 'Created'} the zone {tx.clean(name, 80)} (id {tx.clean(shown or 'unknown', 60)}), radius {radius:g} m."
+
+    @tool(tier="admin")
+    async def delete_zone(self, zone_id: str) -> str:
+        """Delete a zone whose name starts with the owner's prefix (default claude_). Others cannot be deleted. Automations that use it will no longer match. Needs the token's user to be an administrator."""
+        zid = self._code(zone_id, "zone_id")
+        zones = await self._own_zones()
+        if not zid or zid not in zones or not self._is_claudes(zones[zid].get("name", "")):
+            return self._refuse("No such zone that this connector may delete (only zones named with the owner's prefix can be deleted).")
+        self._take_write_slot()
+        await self._guard(self.ha.ws_result({"type": "zone/delete", "zone_id": zid}, admin=True))
+        self.ctx.logger.info("zone deleted: %s", zid)
+        self._count("zone_deletes")
+        return f"Deleted the zone {zid}."

@@ -816,6 +816,16 @@ Tick `create_helper` and `delete_helper`. Everything made here is deleted at the
 5. `fire_event` (tick it) `claude_check`: it works; `homeassistant_start` and `call_service` are refused. Developer tools, Events can listen for `claude_check` to see it arrive.
 6. `list_integrations` shows an `id` for each entry. `reload_integration` (tick it) with the id of an integration that is not mission critical, such as a small custom one: "Asked Home Assistant to reload". An unknown id, and a disabled entry, are refused.
 
+## 10n. Acceptance checklist for areas, floors and zones (Alex, against the real Home Assistant)
+
+Tick the six tools. Everything made here is deleted at the end.
+
+1. `save_floor` `claude_check_floor`, level 5; `save_area` `claude_check_area` on that floor; `save_zone` `claude_check_zone` at any position with radius 50. Each appears in Settings, Areas, labels and zones (floors and areas, and Zones).
+2. `list_floors` and `list_zones` show them; the zone shows no position.
+3. Refusals (nothing changes): `save_area` named `Kitchen`; `save_area` with `area_id` of one of your own areas; `delete_area`, `delete_floor` and `delete_zone` of your own items; a zone with radius 0.
+4. `save_area` with `area_id claude_check_area` and name `claude_check_area_two`: renamed.
+5. Delete the three with `delete_area`, `delete_floor`, `delete_zone`. They disappear.
+
 ## 11. Live check results
 
 10 November 2026, plugin 0.4.x on Alex's host, definition tools, by the 12-step prompt: steps 1 to 7 and 9 to 11 passed (read a definition, create, read back, update, delete, the prefix rule, clean-up).
