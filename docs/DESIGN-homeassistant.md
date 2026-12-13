@@ -478,6 +478,31 @@ These can be added later if Alex asks; each needs its own fence, designed first.
 Each tool has a test through the real host manager and a fake Home Assistant over real HTTP and WebSocket: it refuses when off, refuses a hidden entity
 exactly as for a missing one, and (for writes) sends nothing when refused. Every fence gets a mutation check. The live checklist is 10i, 10j and 10k.
 
+## 9g. Second breadth plan (0.12.0 onwards, on the `dev` branch)
+
+9f added reading and a first set of fenced writes. This plan closes most of what is left, in four releases, each pushed to `dev` when its tests and mutation checks pass. Nothing is merged to `main` until Alex has run the live checklist for it.
+
+### Rules (unchanged from 9f, restated because they decide every design below)
+
+Lowest true tier. Off until ticked by name. Hidden means missing. Claude may only create, change or remove things that carry its own mark: an id or name starting with `claude_prefix` and, where Home Assistant has the idea, membership of the owner's `claude_category`. Every write is validated before anything is sent. Free text from Home Assistant is untrusted. An administrator refusal pauses admin calls for 60 seconds. Every protection has a mutation check.
+
+### Release plan
+
+| Release | Adds | Fence |
+|---|---|---|
+| 0.12.0 | `delete_helper` (admin); `create_helper` gains `kind`: `input_boolean` (default), `input_number`, `input_text`, `input_select`, `input_datetime`, `input_button`, `counter`, `timer`, with a validated `options` object per kind | A helper can be deleted only if its id starts with the prefix AND it is in the owner's helpers category (that is, the plugin or the owner put it there as Claude's). Humans' helpers are never deletable, even if named `claude_`-something without the category |
+| 0.13.0 | `list_zones`, `get_energy_prefs`, `list_assist_pipelines`, `find_references` (read); `fire_event` (write); `reload_integration` (admin) | `fire_event`: the event type must start with the prefix, data is a flat object without entity ids or templates, one event per call, rate limited. `find_references` shows only visible entities and withholds a result that names a hidden one. `reload_integration` reloads a config entry by id, never adds or removes one |
+| 0.14.0 | `save_area`, `delete_area`, `save_floor`, `delete_floor`, `save_zone`, `delete_zone` (write, admin) | The name must start with the prefix, so Claude's items are visibly Claude's and the owner's areas, floors and zones can never be changed or removed. A zone's radius and position are validated; a zone is only a place Claude names, and nothing that watches it is created |
+| 0.15.0 | `save_dashboard`, `delete_dashboard` (write, admin); `set_entity_name` and `set_entity_area` (write) | A dashboard's url path must start with the prefix. Its cards may only use a short list of types, and only visible entities. The entity tools work only on entities whose id starts with the prefix; the owner's entities are never renamed or moved |
+
+### Still not offered
+
+Files and YAML, add-ons, HACS, integration add and remove, restore and delete of backups, devices (rename, move, remove), groups, themes, custom tools, camera images. Reasons are in 9f; none of them can be fenced to Claude's own items, or none is useful to a client that sees text only.
+
+### Test plan per release
+
+For every tool: off until ticked; the happy path against the fake over real HTTP and WebSocket; each refusal sends nothing (checked by recording every request); non-administrator refusal and pause; a hidden or missing target gives one answer; every fence gets a mutation check. A live checklist (10l to 10o) follows each release, using only helpers, scripts and areas named with the prefix, and removing them afterwards (the fault of the 0.11 run, which left a test helper behind, is what 0.12.0 fixes first).
+
 ## 10. Acceptance checklist (Alex, against the real Home Assistant)
 
 Set-up: in Home Assistant create a **non-administrator user** for this connector and, from that user's profile, a long-lived access
