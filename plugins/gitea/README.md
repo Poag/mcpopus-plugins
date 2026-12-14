@@ -1,6 +1,6 @@
 # gitea
 
-Access to a [Gitea](https://about.gitea.com/) server (self-hosted git hosting) from Claude: 563 tools, one per Gitea API operation, plus 5 helpers. It covers
+Access to a [Gitea](https://about.gitea.com/) server (self-hosted git hosting) from Claude: 563 tools, one per Gitea API operation, plus 6 helpers. It covers
 repositories, files and commits, branches and tags, issues, pull requests and reviews, releases, wikis, projects, labels and milestones, notifications, packages,
 organisations and teams, users, Actions, hooks, keys and site administration. Design: [docs/DESIGN-gitea.md](../../docs/DESIGN-gitea.md).
 
@@ -12,6 +12,14 @@ MCP Octopus, so it shares the host's policy (tick tools one by one, read-only mo
 - A Gitea server reachable from the MCP Octopus host. The tools were built from Gitea's development branch (see `built_from_gitea_commit` in `get_server_info`), so a few may answer 404 on an older release; `check_api_drift` lists which.
 - An access token: Gitea, **Settings**, **Applications**, **Generate New Token**. Make it for a dedicated user and give it only the scopes you want Claude to have (for a read-only start: `read:repository`, `read:issue`, `read:organization`, `read:user`). A token cannot do more than its scopes allow, whatever tools you tick.
 - Optional, for `check_api_drift`: nothing; Gitea serves its API document at `/swagger.v1.json`.
+
+## Upload links (needs MCP Octopus 1.1.0)
+
+`create_upload_link` (write tier, so tick it first) returns a one-time URL. `curl -T file <url>` sends the file straight to MCP Octopus,
+which commits it with its own token, so the AI client never writes the contents out and never holds a Gitea token. The link lasts ten
+minutes, is capped at `max_upload_bytes` (default 10 MB, raise it for larger files; a proxy such as Cloudflare may cap requests too),
+and only replaces an existing file when `overwrite` is true. The token needs `write:repository`, and the client must be able to reach the
+MCP Octopus host over the network. Set `allowed_owners` to limit where links can point.
 
 ## Settings
 
@@ -60,6 +68,7 @@ To give Claude everything, tick all of them; to start safe, tick the write tools
 | `get_runtime_stats` | read | Requests, errors and replies by status since load |
 | `self_check` | read | Whether Gitea answers, its version, whether the token works and as which user, whether the API document is served |
 | `check_api_drift` | read | Compares the live API document with what this plugin was built from, in both directions |
+| `create_upload_link` | write | A one-time link that commits whatever file is sent to it |
 
 ## Updating the tool set
 

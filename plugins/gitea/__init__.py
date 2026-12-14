@@ -16,9 +16,9 @@ import httpx2
 from mcpopus.plugin import MARK, BaseModel, Field, Meta, Plugin, PluginHost, SecretStr, ToolError
 from pydantic import field_validator
 
-from .client import Gitea, GiteaError, Settings, check_base_url, fill_path, said, ssl_context
+from .client import Gitea, GiteaError, Settings, check_base_url, fill_path, said, ssl_context, wildcard
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 OPS_FILE = Path(__file__).with_name("operations.json")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 OWNER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,60}$")
@@ -215,6 +215,51 @@ class GiteaPlugin(Plugin):
             raise ToolError("The data is larger than the max_upload_bytes setting allows.")
         return data
 
+    # --------------------------------------------------------------- upload links (host 1.1.0 and later)
+    async def create_upload_link(self, repo: str, path: str, owner: str | None = None, message: str | None = None, branch: str | None = None, overwrite: bool = False) -> str:
+        """Get a one-time link for putting a file into a repository without sending its contents through a tool call. Use it for any file that already exists on disk, especially binary or large ones: run `curl -T <file> <url>` within ten minutes, and the file is committed to owner/repo at path. The link works once. An existing file is only replaced if overwrite is true."""
+        uploads = getattr(self.ctx, "uploads", None)
+        if uploads is None:
+            raise ToolError("Upload links need MCP Octopus 1.1.0 or later.")
+        cfg = self.ctx.config
+        owner = owner or cfg.default_owner or None
+        if owner is None:
+            raise ToolError("owner is required: name the user or organisation, or set default_owner in the plugin settings.")
+        self._check_owner(owner)
+        try:
+            fill_path("/repos/{owner}/{repo}/contents/{filepath}", {"owner": owner, "repo": repo, "filepath": path}, frozenset({"filepath"}))
+        except GiteaError as e:
+            raise ToolError(str(e)) from None
+        target = {"owner": owner, "repo": repo, "path": path, "message": message or f"Upload {path}", "branch": branch, "overwrite": overwrite}
+        url = uploads.create(target, max_bytes=cfg.max_upload_bytes)
+        return json.dumps({"url": url, "method": "PUT", "command": f"curl --fail-with-body -sS -T FILE '{url}'", "max_bytes": cfg.max_upload_bytes,
+                           "expires_in_seconds": 600, "destination": f"{owner}/{repo}/{path}"})
+
+    async def receive_upload(self, target: dict[str, Any], data: bytes) -> dict[str, Any]:
+        """Commit the bytes sent to an upload link. The destination was fixed and checked when the link was made."""
+        url = fill_path("/repos/{owner}/{repo}/contents/{filepath}", {"owner": target["owner"], "repo": target["repo"], "filepath": target["path"]},
+                        frozenset({"filepath"}))
+        body: dict[str, Any] = {"message": target["message"], "content": base64.b64encode(data).decode()}
+        if target["branch"]:
+            body["branch"] = target["branch"]
+        try:
+            method = "POST"
+            try:
+                current = await self.gt.request("GET", url, query={"ref": target["branch"]})
+            except GiteaError as e:
+                if e.status != 404:
+                    raise
+            else:
+                if not isinstance(current, dict) or current.get("type") != "file":
+                    raise ToolError("That path is a folder or a link, not a file. Nothing was changed.")
+                if not target["overwrite"]:
+                    raise ToolError("A file already exists at that path. Ask for a new link with overwrite set to replace it.")
+                method, body["sha"] = "PUT", current.get("sha")
+            await self.gt.request(method, url, json_body=body, long=True)
+        except GiteaError as e:
+            raise ToolError(str(e)) from None
+        return {"destination": f"{target['owner']}/{target['repo']}/{target['path']}", "size": len(data), "replaced": method == "PUT"}
+
     # --------------------------------------------------------------- meta tools (no single Gitea endpoint)
     async def get_server_info(self) -> str:
         """Describe this connector: plugin version, the Gitea commit its tools were built from, the Gitea version it is talking to, who it signs in as, and how many tools exist per tier."""
@@ -296,8 +341,8 @@ class GiteaPlugin(Plugin):
                            "note": "Parameter names are ignored in the comparison. Tools built for a newer Gitea answer 404 on an older one."})
 
 
-META: dict[str, str] = {"get_server_info": "read", "get_tool_manifest": "read", "get_runtime_stats": "read", "self_check": "read", "check_api_drift": "read"}
-# Meta tools say nothing a user of the instance wrote, so their output is not wrapped as untrusted. The generated tools' output is.
+META: dict[str, str] = {"get_server_info": "read", "get_tool_manifest": "read", "get_runtime_stats": "read", "self_check": "read", "check_api_drift": "read", "create_upload_link": "write"}
+# The helper tools say nothing a user of the instance wrote, so their output is not wrapped as untrusted. The generated tools' output is.
 for _n, _t in META.items():
     _fn = GiteaPlugin.__dict__[_n]
     setattr(_fn, MARK, Meta("tool", _n, _t, False, inspect.getdoc(_fn)))
