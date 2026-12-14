@@ -3,6 +3,13 @@
 Dated entries. "Verified" means the source named was read on the date given. Anything not verified is under "Unverified" and is written
 so that it is easy to change. The host's own log is `docs/BUILD_LOG.md` in the mcpopus repository.
 
+## 2026-12-14: gitea 0.2.0 (create_upload_link)
+
+Added the helper `create_upload_link` (write tier): it returns a one-time link, and a file sent to it with `curl -T` is committed to the named
+repository by the host with the plugin's token, so file contents never pass through a tool call. Needs MCP Octopus 1.1.0 (`ctx.uploads`); on an
+older host the tool answers that it needs 1.1.0. The owner guard and the path checks run when the link is made; an existing file is replaced only
+when `overwrite` is true. Reviewed on 14 December 2026. The upload test is skipped on a host older than 1.1.0 and was not run in that review.
+
 ## 2026-12-11: gitea 0.1.1 (first live runs: three fixes and six tier changes)
 
 The connector ran against a real Gitea 28.4.0: the read tools, then a 17-step write test (see DESIGN-gitea.md, section 11), first as a site admin and then as a bot user with narrower token scopes. Every step passed; what the runs showed:
