@@ -394,3 +394,68 @@ class ReadTools:
             lines.append(f"- {e} | {self._name(s) or '-'} | {'update available' if s.get('state') == 'on' else tx.clean(s.get('state', ''), 20)} | installed {tx.clean(a.get('installed_version') or '-', 40)}"
                          f" | latest {tx.clean(a.get('latest_version') or '-', 40)}")
         return "\n".join(lines)
+
+    # -------------------------------------------------------- zones, energy, assist
+    @tool(tier="read", untrusted=True)
+    async def list_zones(self) -> str:
+        """List the zones: name, radius, and how many people are in each. Positions are never shown."""
+        states = await self._visible_states_guarded()
+        rows = [(e, s) for e, s in sorted(states.items()) if domain_of(e) == "zone"]
+        lines = [f"{len(rows)} zones."]
+        for e, s in rows[: self.ctx.config.max_results]:
+            a = s.get("attributes") if isinstance(s.get("attributes"), dict) else {}
+            lines.append(f"- {e} | {self._name(s) or '-'} | {tx.clean(s.get('state', ''), 10)} people | radius {tx.clean(a.get('radius', '?'), 10)} m" + (" | passive" if a.get("passive") else ""))
+        return "\n".join(lines)
+
+    @tool(tier="read", untrusted=True)
+    async def get_energy_prefs(self) -> str:
+        """The Energy dashboard's settings: which sensors are the grid, solar, battery and individual devices. Shown only if it names no entity this connector may not see."""
+        prefs = await self._guard(self.ha.ws_result({"type": "energy/get_prefs"}, missing_ok=True))
+        if not isinstance(prefs, dict):
+            return "No energy settings available."
+        text = json.dumps(prefs, ensure_ascii=True, indent=1)
+        if self.policy.mentions_hidden(text, await self._all_domains()):
+            return "No energy settings available."
+        return "energy settings:\n" + (text if len(text) <= MAX_JSON_CHARS else text[:MAX_JSON_CHARS] + "\n[truncated]")
+
+    @tool(tier="read", untrusted=True)
+    async def list_assist_pipelines(self) -> str:
+        """List the voice assistant (Assist) pipelines: name, language and which conversation, speech-to-text and text-to-speech engines each uses. An engine this connector may not see is not named."""
+        result = await self._guard(self.ha.ws_result({"type": "assist_pipeline/pipeline/list"}))
+        pipelines = result.get("pipelines") if isinstance(result, dict) else None
+        pipelines = [p for p in pipelines if isinstance(p, dict)] if isinstance(pipelines, list) else []
+        preferred = result.get("preferred_pipeline") if isinstance(result, dict) else None
+        known = await self._all_domains()
+
+        def engine(v):
+            return tx.clean(v, 60) if isinstance(v, str) and not self.policy.mentions_hidden(v, known) else "-"
+        return "\n".join([f"{len(pipelines)} pipelines.", *(f"- {tx.clean(p.get('name', ''), 60)} | {tx.clean(p.get('language', ''), 10)} | conversation {engine(p.get('conversation_engine'))} | stt {engine(p.get('stt_engine'))} | tts {engine(p.get('tts_engine'))}"
+                                                           + (" | preferred" if p.get("id") == preferred else "") for p in pipelines[:20])])
+
+    # ---------------------------------------------------------------- references
+    @tool(tier="read", untrusted=True)
+    async def find_references(self, entity_id: str) -> str:
+        """Find where one visible entity is used: the automations, scripts and scenes whose stored definition names it (up to 60 are looked at). Useful before renaming or deleting something. Needs the token's user to be an administrator."""
+        eid = self._entity_id(entity_id)
+        none = "No references found (or that entity is not visible to this connector)."
+        states = await self._visible_states_guarded()
+        if eid not in states:
+            return none  # hidden and missing look the same
+        items: list[tuple[str, str, str]] = []  # (kind, config id, entity)
+        for e, s in sorted(states.items()):
+            a = s.get("attributes") if isinstance(s.get("attributes"), dict) else {}
+            d = domain_of(e)
+            if d == "automation" and isinstance(a.get("id"), str) and ID_RE.fullmatch(a["id"]):
+                items.append(("automation", a["id"], e))
+            elif d == "script":
+                items.append(("script", e.split(".", 1)[1], e))
+            elif d == "scene" and isinstance(a.get("id"), str) and ID_RE.fullmatch(a["id"]):
+                items.append(("scene", a["id"], e))
+        looked = items[:60]
+        found = []
+        for kind, cid, e in looked:
+            config = await self._guard(self.ha.config_item(kind, cid) if kind != "automation" else self.ha.automation_config(cid))
+            if config is not None and eid in json.dumps(config).lower():
+                found.append(f"- {kind} {e} | {self._name(states[e]) or '-'}")
+        head = f"{len(found)} places use {eid}" + (f" (only the first {len(looked)} of {len(items)} automations, scripts and scenes were looked at)." if len(items) > len(looked) else ".")
+        return "\n".join([head, *found]) if found else none + (f" (only the first {len(looked)} of {len(items)} were looked at)" if len(items) > len(looked) else "")

@@ -50,7 +50,7 @@ async def test_a_script_is_saved_in_homeassistants_format_and_run(ha, tmp_path):
             {"action": "light.turn_on", "target": {"entity_id": "light.kitchen"}, "data": {"brightness": 100}}, {"delay": "00:00:05"},
             {"action": "light.turn_off", "target": {"entity_id": "light.hall"}}]})]
         err, t = await call(c, "run_script", {"script_id": "claude_evening"})
-        assert not err and "Ran script.claude_evening" in t
+        assert not err and "Ran script.claude_evening" in t and "script state before:" in t and "script state after:" in t
         assert ha.service_calls == [("script", "turn_on", {"entity_id": "script.claude_evening"})]
         err, t = await call(c, "save_script", {**SCRIPT, "alias": "Changed"})
         assert not err and "Updated script claude_evening" in t
@@ -156,8 +156,8 @@ async def test_a_scene_is_saved_and_activated(ha, tmp_path):
     ({"light.kitchen": {"state": "on", "brightness": 300}}, "between 0 and 255"),
     ({"light.kitchen": {"state": "on", "rgb_color": [1, 2]}}, "rgb_color"),
     ({"light.kitchen": {"state": "off", "brightness": 10}}, "cannot also have attributes"),
-    ({"light.bedroom": "on"}, "which the owner has not allowed"),  # on no write list
-    ({"switch.garage_fan": "on"}, "which the owner has not allowed"),  # switch.turn_on is not in allowed_services
+    ({"light.bedroom": "on"}, "light.bedroom is not on the write list"),  # on no write list
+    ({"switch.garage_fan": "on"}, "switch.turn_on is not in allowed_services"),  # switch.turn_on is not in allowed_services
     ({"lock.front_door": "on"}, "domain_denylist"),
     ({"light.nothing": "on"}, "does not exist"),
     ({}, "one to 10 entities"),
@@ -257,3 +257,9 @@ async def test_labels_are_created_and_deleted_only_with_the_prefix(ha, tmp_path)
         err, t = await call(c, "delete_label", {"label_id": "claude_movie"})
         assert not err and not any(x["label_id"] == "claude_movie" for x in ha.labels)
     assert [m["type"] for m in ha.ws_log] == ["config/label_registry/create", "config/label_registry/delete"]
+
+
+async def test_bulk_control_says_one_call_for_one(ha, tmp_path):
+    async with running_plugin(tmp_path, HOME, wcfg(ha), SECRETS, policy=ALL) as (c, _, _):
+        err, t = await call(c, "bulk_control", {"calls": [{"domain": "light", "service": "turn_off", "entity_id": "light.kitchen"}]})
+        assert not err and t.startswith("Made 1 call.\n")

@@ -31,7 +31,7 @@ async def test_one_category_and_one_prefix_drive_automations_and_helpers_alike(h
         err, t = await call(c, "save_automation", {**AUTO, "automation_id": "claude_porch", "alias": "Another"})
         assert err and "must start with bot_" in t  # the same prefix
         _, status = await call(c, "status")
-        assert "ids Claude may create or change start with bot_" in status and "category Claude" in status and "named input_boolean.bot_<name>, in the category Claude" in status
+        assert "ids Claude may create or change start with bot_" in status and "category Claude" in status and "named <kind>.bot_<name>, in the category Claude" in status
         assert "Old settings" not in status
     assert ha.reg_entities[-1]["categories"] == {"helpers": "cat_helpers_claude"}
     assert ha.helper_create_calls[0]["name"] == "bot_doorbell_chime" and ha.saved[0]["id"] == "bot_porch"
@@ -96,22 +96,22 @@ async def test_status_says_whether_the_category_exists_for_automations_and_for_h
     """The reported failure: a category named Claude existed for automations only, and nothing said so."""
     async with running_plugin(tmp_path / "a", HOME, cfg(ha, claude_category="Claude"), SECRETS) as (c, _, _):
         t = (await call(c, "status"))[1]
-        assert "Category Claude: for automations found, 2 automation(s) in it; for helpers found. These are two separate categories that share a name." in t
+        assert "Category Claude: automations: exists, 2 automation(s) in it; helpers: exists. These are two separate categories that share a name." in t
     ha.helper_categories = [{"category_id": "cat_helpers_other", "name": "Other"}]  # the category was only made for automations
     async with running_plugin(tmp_path / "b", HOME, cfg(ha, claude_category="claude"), SECRETS, policy=ALL) as (c, _, _):
         t = (await call(c, "status"))[1]
-        assert "for automations found" in t and "for helpers NOT found (create_helper will create it the first time it is used, or create it on the Helpers page" in t
+        assert "automations: exists" in t and "helpers: NOT found (create_helper will create it the first time it is used, or create it on the Helpers page" in t
         assert "Other" not in t  # other categories' names are not listed
         err, t = await call(c, "create_helper", {"helper_id": "doorbell_chime"})
         assert not err and "so it was created first" in t  # and now status finds it
-        assert "for helpers found" in (await call(c, "status"))[1]
+        assert "helpers: exists" in (await call(c, "status"))[1]
     ha.categories, ha.helper_categories = [{"category_id": "cat_other", "name": "Other"}], []
     async with running_plugin(tmp_path / "c", HOME, cfg(ha, claude_category="Claude"), SECRETS) as (c, _, _):
         t = (await call(c, "status"))[1]
-        assert "for automations NOT found (create it under Settings, Automations, Categories); for helpers NOT found" in t
+        assert "automations: NOT found (create it under Settings, Automations, Categories); helpers: NOT found" in t
     ha.categories_supported = False
     async with running_plugin(tmp_path / "d", HOME, cfg(ha, claude_category="Claude"), SECRETS) as (c, _, _):
-        assert "for automations could not be checked; for helpers could not be checked" in (await call(c, "status"))[1]  # unknown is not "missing"
+        assert "automations: could not be checked; helpers: could not be checked" in (await call(c, "status"))[1]  # unknown is not "missing"
     assert len(ha.helper_create_calls) == 1
 
 
@@ -120,4 +120,4 @@ async def test_status_has_no_category_line_when_none_is_set_and_a_category_with_
         assert "Category " not in (await call(c, "status"))[1]
     ha.reg_entities[:] = [e for e in ha.reg_entities if not (e["entity_id"].startswith("automation.") and e.get("categories", {}).get("automation") == "cat_claude")]
     async with running_plugin(tmp_path / "b", HOME, cfg(ha, claude_category="Claude"), SECRETS) as (c, _, _):
-        assert "for automations found, no automation is in it yet" in (await call(c, "status"))[1]
+        assert "automations: exists, no automation is in it yet" in (await call(c, "status"))[1]

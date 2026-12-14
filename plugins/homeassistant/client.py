@@ -64,6 +64,7 @@ class Registry:
     area_labels: dict[str, list[str]] = field(default_factory=dict)  # area id -> label ids
     devices: dict[str, dict[str, Any]] = field(default_factory=dict)  # device id -> {"name", "manufacturer", "model", "area_id"}
     entity_device: dict[str, str] = field(default_factory=dict)  # entity id -> device id
+    entity_helper_category: dict[str, str] = field(default_factory=dict)  # entity id -> helpers-scope category id
 
     def area_name(self, entity_id: str) -> str:
         return self.areas.get(self.entity_area.get(entity_id, ""), "")
@@ -280,7 +281,7 @@ class HomeAssistant:
         return out
 
     # --------------------------------------------------------------- helpers
-    async def create_helper(self, name: str, initial: bool, category_name: str) -> dict[str, Any]:
+    async def create_helper(self, name: str, fields: dict[str, Any], category_name: str, kind: str = "input_boolean") -> dict[str, Any]:
         """Create one input_boolean and put it in a helper category, in one WebSocket session. The caller has validated every argument against the policy.
 
         A helpers-scope category with the owner's configured name is created first if there is none (nothing else is ever created or changed in the category registry).
@@ -335,7 +336,7 @@ class HomeAssistant:
                         if not isinstance(cat_id, str) or not cat_id:
                             raise HAError("Home Assistant created the category but its reply was not understood, so no helper was created. Run status, then try again.")
                         out["category_created"] = True
-                    ok, item, code = await command(ws, {"type": "input_boolean/create", "name": name, "initial": initial})
+                    ok, item, code = await command(ws, {"type": f"{kind}/create", "name": name, **fields})
                     if not ok:
                         if code in ("unauthorized", "forbidden"):
                             raise self._helper_refused()
@@ -343,7 +344,7 @@ class HomeAssistant:
                     item_id = item.get("id") if isinstance(item, dict) else None
                     if not isinstance(item_id, str) or not re.fullmatch(r"[a-z0-9_]{1,128}", item_id):
                         raise HAError("Home Assistant created something but its reply was not understood. Check Home Assistant's helpers before trying again.")
-                    out["item_id"], out["entity_id"] = item_id, f"input_boolean.{item_id}"
+                    out["item_id"], out["entity_id"] = item_id, f"{kind}.{item_id}"
                     for _ in range(int(HELPER_WAIT / 0.5)):  # the entity is added a moment after the item is stored
                         ok, entry, _ = await command(ws, {"type": "config/entity_registry/get", "entity_id": out["entity_id"]})
                         if ok and isinstance(entry, dict):
@@ -457,6 +458,14 @@ class HomeAssistant:
         await self._request("DELETE", f"/api/config/{kind}/config/{quote(config_id, safe='')}", admin=True,
                             bad_request=f"Home Assistant could not remove that {kind} (it may no longer exist).")
         self._states = None
+
+    async def fire_event(self, event_type: str, data: dict[str, Any]) -> None:
+        """Fire one event. The caller has validated the type (owner's prefix) and the data."""
+        await self._request("POST", f"/api/events/{quote(event_type, safe='')}", body=data, admin=True)
+
+    async def reload_config_entry(self, entry_id: str) -> None:
+        await self._request("POST", f"/api/config/config_entries/entry/{quote(entry_id, safe='')}/reload", body={}, admin=True,
+                            bad_request="Home Assistant could not reload that integration entry.")
 
     async def check_config(self) -> dict[str, Any]:
         """Home Assistant's own configuration check (administrator-only)."""
@@ -577,6 +586,7 @@ class HomeAssistant:
         entity_category: dict[str, str] = {}
         entity_labels: dict[str, list[str]] = {}
         entity_device: dict[str, str] = {}
+        entity_helper_category: dict[str, str] = {}
         for e in results[3]:
             if isinstance(e, dict) and isinstance(e.get("entity_id"), str):
                 area = e.get("area_id") or device_area.get(e.get("device_id"))
@@ -589,10 +599,12 @@ class HomeAssistant:
                 cats = e.get("categories")
                 if isinstance(cats, dict) and isinstance(cats.get("automation"), str):
                     entity_category[e["entity_id"]] = cats["automation"]
+                if isinstance(cats, dict) and isinstance(cats.get("helpers"), str):
+                    entity_helper_category[e["entity_id"]] = cats["helpers"]
         categories = {c["category_id"]: str(c.get("name") or "") for c in results[4] if isinstance(c, dict) and isinstance(c.get("category_id"), str)}
         helper_categories = {c["category_id"]: str(c.get("name") or "") for c in results[5] if isinstance(c, dict) and isinstance(c.get("category_id"), str)}
         floors = {f["floor_id"]: {"name": str(f.get("name") or ""), "level": f.get("level") if isinstance(f.get("level"), int) else None}
                   for f in results[6] if isinstance(f, dict) and isinstance(f.get("floor_id"), str)}
         labels = {x["label_id"]: str(x.get("name") or "") for x in results[7] if isinstance(x, dict) and isinstance(x.get("label_id"), str)}
         return Registry(areas, entity_area, categories, entity_category, helper_categories, 4 not in unlisted, 5 not in unlisted,
-                        floors, area_floor, labels, entity_labels, device_labels, area_labels, devices, entity_device)
+                        floors, area_floor, labels, entity_labels, device_labels, area_labels, devices, entity_device, entity_helper_category)

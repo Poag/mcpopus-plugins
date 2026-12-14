@@ -48,6 +48,157 @@ A plugin for a Gitea server, built the way dockhand was: one tool per API operat
 
 Everything against a real Gitea (design section 11 has the first-run checklist); whether the tier rules suit the owner (read `get_tool_manifest` before ticking); behaviour on a released Gitea older than the development branch.
 
+## 2026-12-14: homeassistant 0.15.3 (dev: the run-time re-check confirmed live; four wording fixes)
+
+The third live run (0.15.2, with the write list emptied so `allow_own_helpers` alone covered the test helper) passed all nine steps: a saved script and a saved scene ran while `allow_own_helpers` was on; with it off, `run_script`, `activate_scene` and `bulk_control` were all refused and the helper did not move; with it back on the script ran again; everything was deleted and the owner's chime helper was untouched. That closes the last gap in the live checks of 0.9 to 0.15 apart from three that need a different set-up (an update on offer, a second non-administrator token, an owner floor); the fake covers them.
+
+### Changed (wording only)
+
+- `status` no longer says "none: nothing can be changed" when `allow_own_helpers` is on and the lists are empty; it says "none from these lists, but see allow_own_helpers below".
+- A script's refusal no longer blames "an automation": "nothing this connector saves (an automation, script or scene) may change it".
+- A scene refusal now names the one missing thing: either "`light.turn_off` is not in allowed_services" or "`light.hall` is not on the write list".
+- "1 entities" is now "1 entity" in `save_scene` and `activate_scene`.
+
+### Not changed, on purpose
+
+"No definition available." for a script is the one answer for a missing, hidden or unreadable definition (a hidden item must look missing); a script that is visible but templated already says why.
+
+### Verified
+
+Two new tests; the Home Assistant suite passes.
+
+## 2026-12-14: homeassistant 0.15.2 (dev: clearer status and run_script wording; second live run)
+
+The second live run (0.15.1) passed every wording and protection check (steps 1 to 11, 16 and 20): the new wording shows, his dashboards, areas, helpers and labels were refused as designed, and nothing was left behind. Step 14 (a saved script refused after `allow_own_helpers` is turned off) did not refuse: his `write_entity_allowlist` has a wildcard that also covers `input_boolean.claude_*`, so the helper stayed allowed. That is the lists working as written, not a fault, so the run-time re-check is still untested live; it needs the wildcard narrowed first (see the revised section C in the next test prompt).
+
+### Changed (wording only)
+
+- `status` now shows the write patterns and allowed services themselves (up to 20 of each), not only their counts, so a wildcard is visible at once. (The same list was already shown by `list_services`.)
+- `run_script` says "script state before/after", and that these are the script's own state, not the entities it changes.
+- `bulk_control` says "Made 1 call." for one call.
+
+### Verified
+
+Three new assertions in the existing tests and one new test; the Home Assistant suite passes.
+
+## 2026-12-14: homeassistant 0.15.1 (dev: first live run of 0.12 to 0.15, and six wording fixes)
+
+Alex ran the live checklists 10l to 10o against the real Home Assistant (2026.12.2, plugin 0.15.0) from a fresh chat. Every step passed: eight helper kinds created and deleted, `delete_helper` removed the old test helper and refused his own, zones, events, `find_references`, an integration reload (Google Translate TTS, back to `loaded`), area, floor and zone create, rename and delete, dashboard create, update and refusals, entity rename and move, and nothing was left behind. One check could not be made live: he has no floors, so the floor-delete refusal is covered only by the fake.
+
+### Fixed (wording only; no behaviour change)
+
+- `status` said Claude's helpers are `input_boolean` ones; it now says helpers of any kind (all eight are named).
+- `status` category line read "for automations found, 2 automation(s) in it; for helpers found."; it is now "automations: exists, 2 automation(s) in it; helpers: exists."
+- "A area's name" is now "An area's name" (the article follows the word).
+- An unsupported dashboard card type was refused with "Each card needs a type"; it now says "That card type is not supported (or the card has no type)", with the list.
+- `find_references` for a hidden entity answered "No references found.", which looks like "nothing uses it". It now says "(or that entity is not visible to this connector)", and the answer is identical for a missing entity, so nothing is revealed.
+- A malformed integration id is now "entry_id is not valid. Use the id shown by list_integrations."
+
+### Noted, not changed
+
+- `input_boolean.claude_doorbell_chime` was created by the plugin, so it is in the Claude category and `delete_helper`, `set_entity_name` and `set_entity_area` treat it as Claude's. That is by design.
+- The live check of `delete_dashboard` used `energy-use`, which does not exist (the real address is `dashboard-energyuse`); the refusal for a real owner dashboard is covered by `lovelace` and `map` in the same run and by the fake.
+- Several integrations show `not_loaded` in Alex's home; that is Home Assistant's state, not the plugin's.
+
+### Verified
+
+The Home Assistant suite (331) passes with the new wording.
+
+## 2026-12-13: homeassistant 0.15.0 (dev: dashboards, and renaming Claude's own entities)
+
+Last release of the second breadth plan (design 9g), on `dev`.
+
+### Added
+
+- `save_dashboard` (write) and `delete_dashboard` (admin). The dashboard's address starts with the owner's prefix, with hyphens (Home Assistant needs one in an address): `claude-movie-night`. Its views are built from a strict whitelist in the new `dashboards.py`: up to 5 views of up to 20 cards; card types `entities`, `glance`, `tile`, `gauge`, `thermostat`, `history-graph`, `markdown`; only visible entities; no templates, no tap actions, no custom cards. An unknown field is refused by name.
+- `set_entity_name` and `set_entity_area` (write): only an entity that is visible, has a registry entry, and whose id starts with the owner's prefix. The id never changes.
+
+### Decisions
+
+- The owner's dashboards cannot be changed or deleted, because the address must start with the prefix and the list is checked for that exact address.
+- A dashboard may only show entities the plugin can see, so it can never put a hidden entity on a screen; the owner's own taps on it use the owner's own login, not Claude's.
+- The entity tools do not offer labels or categories: a label could include an owner's entity, which is not Claude's to change.
+
+### Verified
+
+36 tests in `tests/test_homeassistant_ui.py`; 19 mutation checks (one survived, the administrator flag on the save step, and a new test covers it; one mutation was a no-op and was dropped).
+
+### Not verified
+
+On the real Home Assistant (checklist 10o): the `lovelace/dashboards/*` and `lovelace/config/save` commands, that a dashboard saved this way opens, and the entity registry update fields.
+
+## 2026-12-13: summary of the 0.12 to 0.15 build
+
+Four releases on `dev`, 14 new tools plus a changed one (`create_helper` now has eight kinds): `delete_helper`; `list_zones`, `get_energy_prefs`, `list_assist_pipelines`, `find_references`; `fire_event`, `reload_integration`; areas, floors and zones; dashboards; entity names and areas. 93 tests and 83 mutation checks were added. Nothing is merged to `main`, and none of it has been run on the real Home Assistant.
+
+## 2026-12-13: homeassistant 0.14.0 (dev: areas, floors and zones in Claude's own namespace)
+
+Third release of the second breadth plan (design 9g), on `dev`.
+
+### Added
+
+`save_area`, `save_floor`, `save_zone` (write) and `delete_area`, `delete_floor`, `delete_zone` (admin). A name must start with the owner's prefix, and only items whose current name starts that way can be changed or deleted, so the owner's own areas, floors and zones can never be touched. An area may be put on any existing floor. A zone's position is validated (latitude, longitude, radius 1 to 10000 m) and is never returned by any tool.
+
+### Decisions
+
+- The names are the mark, as the plan said (areas, floors and zones have no id the owner controls). Home Assistant slugs the name into the id, so the ids also start with the prefix.
+- The numbers take wide types (`float | bool | str`, `bool | int | str`) so the MCP layer cannot turn `true` into 1 or `"yes"` into a boolean before the plugin's own check sees it (the same slip as in 0.11.0, found again by a test).
+- `_label_name` became `_prefixed_name(name, what)`, with the label messages unchanged.
+
+### Verified
+
+27 tests in `tests/test_homeassistant_structure.py`; 17 mutation checks (4 found gaps first: a name that was refused only for being short, and three missing duplicate and type cases; all now caught).
+
+### Not verified
+
+On the real Home Assistant (checklist 10n): the area, floor and zone registry commands (`config/area_registry/*`, `config/floor_registry/*`, `zone/*`) and the shape of the replies.
+
+## 2026-12-13: homeassistant 0.13.0 (dev: zones, energy, Assist, find_references, fire_event, reload_integration)
+
+Second release of the second breadth plan (design 9g), on `dev`.
+
+### Added
+
+- Read: `list_zones` (name, radius, people; positions never shown), `get_energy_prefs`, `list_assist_pipelines`, and `find_references` (which automations, scripts and scenes name a visible entity; up to 60 are looked at).
+- `fire_event` (write): one event whose type starts with the owner's prefix, with up to 10 flat fields (no entity ids, no templates, no nesting). Home Assistant's own events cannot be imitated.
+- `reload_integration` (admin): reloads one existing, enabled integration entry by the id `list_integrations` now shows. It cannot add, remove, enable or reconfigure.
+
+### Decisions
+
+- `get_energy_prefs` and the Assist engines are withheld or blanked when they name an entity the policy hides. `find_references` answers for a hidden entity exactly as for a missing one, and never scans automations, scripts or scenes the policy hides.
+- `fire_event` is admin-flagged on the REST side (a non-administrator gets the administrator message, not a token refusal), and uses a write slot, so it counts against `max_writes_per_minute`.
+
+### Verified
+
+23 tests in `tests/test_homeassistant_breadth2.py`; 14 mutation checks (one survived, the administrator message on a refused reload; a test now asserts it).
+
+### Not verified
+
+On the real Home Assistant (checklist 10m): the `energy/get_prefs`, `assist_pipeline/pipeline/list` and config entry reload shapes, and that `fire_event` really needs an administrator there.
+
+## 2026-12-13: homeassistant 0.12.0 (dev: delete_helper, and eight kinds of helper)
+
+First release of the second breadth plan (design 9g), on the `dev` branch. Alex asked for `delete_helper` after the live test left a helper behind and Alexa kept adding and removing the test entities.
+
+### Added
+
+- `delete_helper` (admin): deletes a helper only if its id starts with the owner's prefix AND it is in the owner's helpers category (so a helper the owner made by hand is never deletable, even one named like Claude's). The helper must be visible, must be one Home Assistant stores itself (a YAML helper has no item to delete, so it is refused), and every refusal gives one answer.
+- `create_helper` takes `kind`: `input_boolean` (default, as before), `input_number`, `input_text`, `input_select`, `input_datetime`, `input_button`, `counter`, `timer`, with an `options` object checked field by field in the new `helpers.py` (ranges, number of steps, choices, durations; no templates; an unknown option is refused by name).
+
+### Decisions
+
+- The helper's item id is read from the entity registry (`unique_id`) and must appear in the helper list of its kind before the delete command is sent. Nothing is deleted by guessing an id.
+- `initial` still means "starts on" and is only for `input_boolean`; other kinds put their initial value in `options`.
+- The fake Home Assistant now handles create, list and delete for all eight kinds.
+
+### Verified
+
+41 tests in `tests/test_homeassistant_helper_kinds.py` (plus the older helper tests unchanged); 19 mutation checks, 2 found gaps that new tests now cover (no category setting; a prefixed entity of a non-helper domain).
+
+### Not verified
+
+On the real Home Assistant: the create and delete commands for the seven new kinds (only `input_boolean` has been run live), and the `unique_id` of a helper's registry entry matching its item id.
+
 ## 2026-12-01: homeassistant 0.11.2 (create_backup: current Home Assistant needs the backup locations)
 
 First live run of the write and admin tools (plugin 0.11.1, Home Assistant 2026.11.3). Everything worked except `create_backup`, which Home Assistant rejected: since 2025 `backup/generate` needs `agent_ids`, the list of backup locations.

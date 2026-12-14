@@ -39,7 +39,7 @@ async def test_creates_the_prefixed_helper_in_the_category_and_changes_nothing_e
         err, t = await create(c, "Doorbell_Chime")  # lower-cased
         assert not err and "Created the helper input_boolean.claude_doorbell_chime (off to start)." in t and "It is in the category Claude" in t and "matches write_entity_allowlist" in t, t
         _, status = await call(c, "status")
-        assert "input_boolean helpers named input_boolean.claude_<name>, in the category Claude" in status
+        assert "helpers of any kind (input_boolean, input_number, input_text, input_select, input_datetime, input_button, counter, timer) named <kind>.claude_<name>, in the category Claude" in status
         err, t = await call(c, "get_entity", {"entity_id": "input_boolean.claude_doorbell_chime"})
         assert not err and "state: off" in t  # the caches were dropped, so the new helper is visible at once
     assert created(ha) == [("claude_doorbell_chime", False)]

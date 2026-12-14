@@ -478,6 +478,31 @@ These can be added later if Alex asks; each needs its own fence, designed first.
 Each tool has a test through the real host manager and a fake Home Assistant over real HTTP and WebSocket: it refuses when off, refuses a hidden entity
 exactly as for a missing one, and (for writes) sends nothing when refused. Every fence gets a mutation check. The live checklist is 10i, 10j and 10k.
 
+## 9g. Second breadth plan (0.12.0 onwards, on the `dev` branch)
+
+9f added reading and a first set of fenced writes. This plan closes most of what is left, in four releases, each pushed to `dev` when its tests and mutation checks pass. Nothing is merged to `main` until Alex has run the live checklist for it.
+
+### Rules (unchanged from 9f, restated because they decide every design below)
+
+Lowest true tier. Off until ticked by name. Hidden means missing. Claude may only create, change or remove things that carry its own mark: an id or name starting with `claude_prefix` and, where Home Assistant has the idea, membership of the owner's `claude_category`. Every write is validated before anything is sent. Free text from Home Assistant is untrusted. An administrator refusal pauses admin calls for 60 seconds. Every protection has a mutation check.
+
+### Release plan
+
+| Release | Adds | Fence |
+|---|---|---|
+| 0.12.0 | `delete_helper` (admin); `create_helper` gains `kind`: `input_boolean` (default), `input_number`, `input_text`, `input_select`, `input_datetime`, `input_button`, `counter`, `timer`, with a validated `options` object per kind | A helper can be deleted only if its id starts with the prefix AND it is in the owner's helpers category (that is, the plugin or the owner put it there as Claude's). Humans' helpers are never deletable, even if named `claude_`-something without the category |
+| 0.13.0 | `list_zones`, `get_energy_prefs`, `list_assist_pipelines`, `find_references` (read); `fire_event` (write); `reload_integration` (admin) | `fire_event`: the event type must start with the prefix, data is a flat object without entity ids or templates, one event per call, rate limited. `find_references` shows only visible entities and withholds a result that names a hidden one. `reload_integration` reloads a config entry by id, never adds or removes one |
+| 0.14.0 | `save_area`, `delete_area`, `save_floor`, `delete_floor`, `save_zone`, `delete_zone` (write, admin) | The name must start with the prefix, so Claude's items are visibly Claude's and the owner's areas, floors and zones can never be changed or removed. A zone's radius and position are validated; a zone is only a place Claude names, and nothing that watches it is created |
+| 0.15.0 | `save_dashboard`, `delete_dashboard` (write, admin); `set_entity_name` and `set_entity_area` (write) | A dashboard's url path must start with the prefix. Its cards may only use a short list of types, and only visible entities. The entity tools work only on entities whose id starts with the prefix; the owner's entities are never renamed or moved |
+
+### Still not offered
+
+Files and YAML, add-ons, HACS, integration add and remove, restore and delete of backups, devices (rename, move, remove), groups, themes, custom tools, camera images. Reasons are in 9f; none of them can be fenced to Claude's own items, or none is useful to a client that sees text only.
+
+### Test plan per release
+
+For every tool: off until ticked; the happy path against the fake over real HTTP and WebSocket; each refusal sends nothing (checked by recording every request); non-administrator refusal and pause; a hidden or missing target gives one answer; every fence gets a mutation check. A live checklist (10l to 10o) follows each release, using only helpers, scripts and areas named with the prefix, and removing them afterwards (the fault of the 0.11 run, which left a test helper behind, is what 0.12.0 fixes first).
+
 ## 10. Acceptance checklist (Alex, against the real Home Assistant)
 
 Set-up: in Home Assistant create a **non-administrator user** for this connector and, from that user's profile, a long-lived access
@@ -771,6 +796,45 @@ Tick the nine tools of 9f (0.11.0) under Policy, one run at a time if you prefer
 7. `install_update` for an update you want (if one is offered), with `update.install` in `allowed_services` and the entity on the write list. Without either, it refuses.
 8. With a non-administrator token: every tool above refuses with the administrator message, and `status` still works.
 9. `restart_home_assistant` without `confirm`: refused. With `confirm: true`: Home Assistant restarts.
+
+## 10l. Acceptance checklist for helper kinds and `delete_helper` (Alex, against the real Home Assistant)
+
+Tick `create_helper` and `delete_helper`. Everything made here is deleted at the end, so nothing is left in Home Assistant or Alexa. If Alexa exposes new entities by itself, switch that off first (or expect a short burst of add and remove).
+
+1. `create_helper` `kind input_number`, `helper_id check_number`, options min 0, max 10, step 1. It appears in Settings, Devices and services, Helpers, in the Claude category.
+2. The same for `input_select` (two choices), `counter` and `timer` (duration 00:00:10). Each is named `claude_check_...`.
+3. Refusals (nothing is created): `kind light`; `input_number` with min 5 and max 5; `input_select` with one choice.
+4. `delete_helper` for each of the four. They disappear from Helpers.
+5. `delete_helper` for `input_boolean.claude_doorbell_chime` only if you want it gone. Try it for a helper of yours that has no `claude_` prefix: refused ("No such helper that this connector may delete").
+
+## 10m. Acceptance checklist for the 0.13.0 tools (Alex, against the real Home Assistant)
+
+1. `list_zones`: your zones with radius and people; no coordinates anywhere in the reply.
+2. `get_energy_prefs`: your Energy dashboard sources, unless one is a hidden entity (then "No energy settings available").
+3. `list_assist_pipelines`: your pipelines, and which is preferred.
+4. `find_references` for `input_boolean.claude_doorbell_chime` and for a light you use in automations: the automations and scripts that name it. For a lock: "No references found."
+5. `fire_event` (tick it) `claude_check`: it works; `homeassistant_start` and `call_service` are refused. Developer tools, Events can listen for `claude_check` to see it arrive.
+6. `list_integrations` shows an `id` for each entry. `reload_integration` (tick it) with the id of an integration that is not mission critical, such as a small custom one: "Asked Home Assistant to reload". An unknown id, and a disabled entry, are refused.
+
+## 10n. Acceptance checklist for areas, floors and zones (Alex, against the real Home Assistant)
+
+Tick the six tools. Everything made here is deleted at the end.
+
+1. `save_floor` `claude_check_floor`, level 5; `save_area` `claude_check_area` on that floor; `save_zone` `claude_check_zone` at any position with radius 50. Each appears in Settings, Areas, labels and zones (floors and areas, and Zones).
+2. `list_floors` and `list_zones` show them; the zone shows no position.
+3. Refusals (nothing changes): `save_area` named `Kitchen`; `save_area` with `area_id` of one of your own areas; `delete_area`, `delete_floor` and `delete_zone` of your own items; a zone with radius 0.
+4. `save_area` with `area_id claude_check_area` and name `claude_check_area_two`: renamed.
+5. Delete the three with `delete_area`, `delete_floor`, `delete_zone`. They disappear.
+
+## 10o. Acceptance checklist for dashboards and entity names (Alex, against the real Home Assistant)
+
+Tick the four tools. Everything made here is deleted at the end.
+
+1. `save_dashboard` id `check`, title `Claude check`, one view with an `entities` card for two lights you can see. A dashboard `claude-check` appears in the sidebar and opens with that card.
+2. `save_dashboard` again with a different title and a `gauge` card for a temperature sensor: the same dashboard is updated.
+3. Refusals (nothing changes): a card with `tap_action`; a `markdown` card with `{{ now() }}`; a card for a lock; a card type `custom:foo`.
+4. `delete_dashboard` for `energy-use` (or any of your dashboards): refused. `delete_dashboard` `check`: gone.
+5. Create a helper with `create_helper` named `check_name`; `set_entity_name` to `Claude check helper`; `set_entity_area` to one of your areas, then with no area. Try both on one of your own helpers without the prefix: refused. Delete the helper with `delete_helper`.
 
 ## 11. Live check results
 

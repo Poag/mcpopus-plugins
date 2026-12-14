@@ -55,7 +55,7 @@ class AdminTools:
         cap = self.ctx.config.max_results
         return "\n".join([f"{len(entries)} integration entries" + (f" (showing {cap})." if len(entries) > cap else "."),
                           *(f"- {tx.clean(e.get('domain', ''), 40)} | {tx.clean(e.get('title', ''), 80)} | {tx.clean(e.get('state', ''), 30)}"
-                            + (" | disabled" if e.get("disabled_by") else "") for e in sorted(entries, key=lambda e: (str(e.get("domain")), str(e.get("title"))))[:cap])])
+                            + (" | disabled" if e.get("disabled_by") else "") + (f" | id {tx.clean(e['entry_id'], 40)}" if isinstance(e.get("entry_id"), str) else "") for e in sorted(entries, key=lambda e: (str(e.get("domain")), str(e.get("title"))))[:cap])])
 
     @tool(tier="admin", untrusted=True)
     async def get_error_log(self, lines: int = 50) -> str:
@@ -163,3 +163,21 @@ class AdminTools:
         self.ctx.logger.warning("restart requested")
         self._count("restarts")
         return "Asked Home Assistant to restart. It will be unreachable for a minute or more; run status afterwards."
+
+    @tool(tier="admin")
+    async def reload_integration(self, entry_id: str) -> str:
+        """Reload one integration entry (its id is shown by list_integrations), the way the Reload button does. Use it to restart a stuck integration without restarting Home Assistant. It cannot add, remove or reconfigure an integration. Needs the token's user to be an administrator."""
+        eid = str(entry_id or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9]{10,40}", eid):
+            raise ToolError("entry_id is not valid. Use the id shown by list_integrations.")
+        entries = await self._guard(self.ha.ws_result({"type": "config_entries/get"}, admin=True))
+        match = next((e for e in entries if isinstance(e, dict) and e.get("entry_id") == eid), None) if isinstance(entries, list) else None
+        if match is None:
+            return self._refuse("No such integration entry.")
+        if match.get("disabled_by"):
+            return self._refuse("That integration entry is disabled. Enabling it is not offered.")
+        self._take_write_slot()
+        await self._guard(self.ha.reload_config_entry(eid))
+        self.ctx.logger.info("integration reloaded: %s", match.get("domain"))
+        self._count("integration_reloads")
+        return f"Asked Home Assistant to reload {tx.clean(match.get('domain', ''), 40)} ({tx.clean(match.get('title', ''), 80)}). Check list_integrations for its state."

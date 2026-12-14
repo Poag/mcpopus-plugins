@@ -63,3 +63,36 @@ async def test_a_script_with_templates_says_so_but_a_hidden_one_says_nothing_mor
         assert "contains templates" in (await call(c, "get_script_definition", {"entity_id": "script.templated"}))[1]
         for e in ("script.locky", "script.missing"):
             assert (await call(c, "get_script_definition", {"entity_id": e}))[1] == "No definition available."
+
+
+async def test_status_shows_the_write_patterns_and_services_so_a_wildcard_is_visible(ha, tmp_path):
+    cfg = values(ha, allowed_services=["light.turn_on", "light.turn_off"], write_entity_allowlist=["input_boolean.claude_*", "light.kitchen"])
+    async with running_plugin(tmp_path, HOME, cfg, SECRETS) as (c, _, _):
+        err, t = await call(c, "status")
+        assert not err and "Write patterns (write_entity_allowlist): input_boolean.claude_*, light.kitchen. Allowed services: light.turn_on, light.turn_off." in t
+    async with running_plugin(tmp_path / "b", HOME, values(ha), SECRETS) as (c, _, _):
+        assert "Write patterns (write_entity_allowlist): none. Allowed services: none." in (await call(c, "status"))[1]
+
+
+async def test_status_does_not_say_nothing_can_be_changed_when_own_helpers_are_on(ha, tmp_path):
+    ha.states["input_boolean.claude_chime"] = st("input_boolean.claude_chime", "off", friendly_name="Chime")
+    async with running_plugin(tmp_path, HOME, values(ha, allow_own_helpers=True), SECRETS) as (c, _, _):
+        t = (await call(c, "status"))[1]
+        assert "none from these lists, but see allow_own_helpers below" in t and "nothing can be changed" not in t
+    async with running_plugin(tmp_path / "b", HOME, values(ha), SECRETS) as (c, _, _):
+        assert "(none: nothing can be changed)" in (await call(c, "status"))[1]
+
+
+async def test_script_and_scene_wording(ha, tmp_path):
+    ha.states["input_boolean.claude_x"] = st("input_boolean.claude_x", "off", friendly_name="x")
+    pol = Policy(read_only=False, enable_tools=["save_script", "save_scene"])
+    cfg = values(ha, allowed_services=["light.turn_on"], write_entity_allowlist=["light.kitchen"])
+    async with running_plugin(tmp_path, HOME, cfg, SECRETS, policy=pol) as (c, _, _):
+        err, t = await call(c, "save_script", {"script_id": "claude_s", "alias": "S", "actions": [{"service": "light.turn_on", "entity_id": "light.hall"}]})
+        assert err and "nothing this connector saves (an automation, script or scene) may change it" in t and "an automation may not" not in t
+        err, t = await call(c, "save_scene", {"scene_id": "claude_s", "name": "S", "entities": {"light.kitchen": "off"}})
+        assert err and "light.turn_off is not in allowed_services" in t and "write list" not in t
+        err, t = await call(c, "save_scene", {"scene_id": "claude_s", "name": "S", "entities": {"light.hall": "on"}})
+        assert err and "light.hall is not on the write list" in t and "allowed_services" not in t
+        err, t = await call(c, "save_scene", {"scene_id": "claude_s", "name": "S", "entities": {"light.kitchen": "on"}})
+        assert not err and "1 entity." in t
