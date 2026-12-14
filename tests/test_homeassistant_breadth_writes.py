@@ -156,8 +156,8 @@ async def test_a_scene_is_saved_and_activated(ha, tmp_path):
     ({"light.kitchen": {"state": "on", "brightness": 300}}, "between 0 and 255"),
     ({"light.kitchen": {"state": "on", "rgb_color": [1, 2]}}, "rgb_color"),
     ({"light.kitchen": {"state": "off", "brightness": 10}}, "cannot also have attributes"),
-    ({"light.bedroom": "on"}, "which the owner has not allowed"),  # on no write list
-    ({"switch.garage_fan": "on"}, "which the owner has not allowed"),  # switch.turn_on is not in allowed_services
+    ({"light.bedroom": "on"}, "light.bedroom is not on the write list"),  # on no write list
+    ({"switch.garage_fan": "on"}, "switch.turn_on is not in allowed_services"),  # switch.turn_on is not in allowed_services
     ({"lock.front_door": "on"}, "domain_denylist"),
     ({"light.nothing": "on"}, "does not exist"),
     ({}, "one to 10 entities"),

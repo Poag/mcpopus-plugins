@@ -283,7 +283,7 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, UiTools, Plugin):
             + f"{len(cfg.entity_denylist)} deny pattern(s); denied domains: {', '.join(sorted(self.policy.deny_domains)) or 'none'}. Anything the policy hides is neither shown nor counted.",
             f"call_service: {len(cfg.allowed_services)} service(s) allowed; {len(cfg.write_entity_allowlist)} entity pattern(s) it may act on "
             f"(settings allowed_services and write_entity_allowlist; the write list is separate from the allow list above and hides nothing); {changeable} visible entity(ies) match those patterns"
-            + (" (none: nothing can be changed)." if not cfg.write_entity_allowlist or not cfg.allowed_services else ".")
+            + ((" (none from these lists, but see allow_own_helpers below)." if self._own_services() else " (none: nothing can be changed).") if not cfg.write_entity_allowlist or not cfg.allowed_services else ".")
             + " It is only available if the owner ticked it under Policy.",
             f"Write patterns (write_entity_allowlist): {', '.join(tx.clean(p, 80) for p in cfg.write_entity_allowlist[:20]) or 'none'}"
             + (f" and {len(cfg.write_entity_allowlist) - 20} more" if len(cfg.write_entity_allowlist) > 20 else "") + f". Allowed services: {', '.join(tx.clean(p, 80) for p in cfg.allowed_services[:20]) or 'none'}"

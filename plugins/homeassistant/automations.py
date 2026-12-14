@@ -251,7 +251,7 @@ def _action(a: Any, ctx: Context) -> tuple[dict[str, Any], str | None]:
     if domain_of(eid) != domain_of(svc):
         raise DefinitionError("The entity must be in the same domain as the service.")
     if not ((svc in ctx.services and ctx.writable(eid)) or (svc in ctx.own_services and ctx.own_entity(eid))):  # the lists, or the owner's own helpers (design 9e)
-        raise DefinitionError(f"The entity {eid} is not on the write list set by the owner, so an automation may not change it.")
+        raise DefinitionError(f"The entity {eid} is not on the write list set by the owner, so nothing this connector saves (an automation, script or scene) may change it.")
     data = a.get("data") if a.get("data") is not None else {}
     if has_template(data):
         raise DefinitionError("data contains a template, which is not allowed in an automation this connector writes.")
@@ -398,7 +398,8 @@ def build_scene(name: Any, entities: Any, ctx: Context) -> dict[str, Any]:
             raise DefinitionError(f"A scene does not support {extra[0][:40]!r} for {eid}. Supported: state, rgb_color, {', '.join(SCENE_ATTRS)}.")
         svc = f"{domain_of(eid)}.turn_{spec['state']}"
         if not ((svc in ctx.services and ctx.writable(eid)) or (svc in ctx.own_services and ctx.own_entity(eid))):
-            raise DefinitionError(f"Activating this scene would call {svc} on {eid}, which the owner has not allowed (it needs {svc} in allowed_services and the entity on the write list).")
+            why = f"{svc} is not in allowed_services" if svc not in ctx.services and svc not in ctx.own_services else f"{eid} is not on the write list"
+            raise DefinitionError(f"Activating this scene would call {svc} on {eid}, which the owner has not allowed: {why}.")
         item: dict[str, Any] = {"state": spec["state"]}
         for key, (lo, hi) in SCENE_ATTRS.items():
             if key in spec:

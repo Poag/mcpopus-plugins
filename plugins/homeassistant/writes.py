@@ -151,7 +151,7 @@ class WriteTools:
         entity = await self._wait_for_entity("scene", cid)
         return "\n".join([f"{'Updated' if existing is not None else 'Created'} scene {cid} ({tx.clean(config['name'], 100)}).",
                           f"entity: {entity or 'not visible yet (Home Assistant is still reloading)'}",
-                          f"{len(config['entities'])} entities. activate_scene applies it, checked again against the owner's lists as they are then."])
+                          f"{len(config['entities'])} {'entity' if len(config['entities']) == 1 else 'entities'}. activate_scene applies it, checked again against the owner's lists as they are then."])
 
     @tool(tier="admin")
     async def delete_scene(self, scene_id: str) -> str:
@@ -182,7 +182,7 @@ class WriteTools:
         await self._guard(self.ha.call_service("scene", "turn_on", {"entity_id": eid}))
         self.ctx.logger.info("scene activated: %s", eid)
         self._count("service_calls")
-        return f"Activated {eid} ({len(config['entities'])} entities). Check the entities with get_states; a device can take a moment to report."
+        return f"Activated {eid} ({len(config['entities'])} {'entity' if len(config['entities']) == 1 else 'entities'}). Check the entities with get_states; a device can take a moment to report."
 
     # ----------------------------------------------------------------- bulk control
     @tool(tier="write", untrusted=True)

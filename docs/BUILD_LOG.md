@@ -48,6 +48,25 @@ A plugin for a Gitea server, built the way dockhand was: one tool per API operat
 
 Everything against a real Gitea (design section 11 has the first-run checklist); whether the tier rules suit the owner (read `get_tool_manifest` before ticking); behaviour on a released Gitea older than the development branch.
 
+## 2026-12-14: homeassistant 0.15.3 (dev: the run-time re-check confirmed live; four wording fixes)
+
+The third live run (0.15.2, with the write list emptied so `allow_own_helpers` alone covered the test helper) passed all nine steps: a saved script and a saved scene ran while `allow_own_helpers` was on; with it off, `run_script`, `activate_scene` and `bulk_control` were all refused and the helper did not move; with it back on the script ran again; everything was deleted and the owner's chime helper was untouched. That closes the last gap in the live checks of 0.9 to 0.15 apart from three that need a different set-up (an update on offer, a second non-administrator token, an owner floor); the fake covers them.
+
+### Changed (wording only)
+
+- `status` no longer says "none: nothing can be changed" when `allow_own_helpers` is on and the lists are empty; it says "none from these lists, but see allow_own_helpers below".
+- A script's refusal no longer blames "an automation": "nothing this connector saves (an automation, script or scene) may change it".
+- A scene refusal now names the one missing thing: either "`light.turn_off` is not in allowed_services" or "`light.hall` is not on the write list".
+- "1 entities" is now "1 entity" in `save_scene` and `activate_scene`.
+
+### Not changed, on purpose
+
+"No definition available." for a script is the one answer for a missing, hidden or unreadable definition (a hidden item must look missing); a script that is visible but templated already says why.
+
+### Verified
+
+Two new tests; the Home Assistant suite passes.
+
 ## 2026-12-14: homeassistant 0.15.2 (dev: clearer status and run_script wording; second live run)
 
 The second live run (0.15.1) passed every wording and protection check (steps 1 to 11, 16 and 20): the new wording shows, his dashboards, areas, helpers and labels were refused as designed, and nothing was left behind. Step 14 (a saved script refused after `allow_own_helpers` is turned off) did not refuse: his `write_entity_allowlist` has a wildcard that also covers `input_boolean.claude_*`, so the helper stayed allowed. That is the lists working as written, not a fault, so the run-time re-check is still untested live; it needs the wildcard narrowed first (see the revised section C in the next test prompt).
