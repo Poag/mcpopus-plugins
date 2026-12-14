@@ -60,19 +60,19 @@ async def test_find_references_looks_in_automations_scripts_and_scenes(ha, tmp_p
         err, t = await call(c, "find_references", {"entity_id": "light.kitchen"})
         assert not err and "3 places use light.kitchen" in t
         assert "automation automation.porch_evening" in t and "script script.porch" in t and "scene scene.evening" in t
-        assert "No references found." == (await call(c, "find_references", {"entity_id": "light.hall"}))[1]
+        assert (await call(c, "find_references", {"entity_id": "light.hall"}))[1].startswith("No references found")
     assert not any(m != "GET" for m, _ in ha.config_calls) and ha.writes == [] and ha.service_calls == []
 
 
 async def test_find_references_does_not_scan_for_or_through_hidden_things(ha, tmp_path):
     reference_home(ha)
     async with running_plugin(tmp_path, HOME, values(ha), SECRETS) as (c, _, _):
-        assert (await call(c, "find_references", {"entity_id": "lock.front_door"}))[1] == "No references found."  # a hidden entity: nothing is even looked up
-        assert (await call(c, "find_references", {"entity_id": "light.nothing"}))[1] == "No references found."
+        assert (await call(c, "find_references", {"entity_id": "lock.front_door"}))[1] == (await call(c, "find_references", {"entity_id": "light.nothing"}))[1]  # a hidden entity: nothing is even looked up
+        assert (await call(c, "find_references", {"entity_id": "light.nothing"}))[1].startswith("No references found")
     assert ha.config_calls == []
     async with running_plugin(tmp_path / "b", HOME, values(ha, entity_denylist=["automation.secret_*", "script.*"]), SECRETS) as (c, _, _):
         err, t = await call(c, "find_references", {"entity_id": "light.bedroom"})
-        assert t == "No references found." and "secret_routine" not in t  # automation.secret_routine uses it, but it is hidden
+        assert t.startswith("No references found") and "secret_routine" not in t  # automation.secret_routine uses it, but it is hidden
         t = (await call(c, "find_references", {"entity_id": "light.kitchen"}))[1]
         assert "script.porch" not in t and "automation.porch_evening" in t
 
@@ -143,7 +143,7 @@ async def test_reload_integration_only_reloads_an_existing_enabled_entry(ha, tmp
     async with running_plugin(tmp_path, HOME, values(ha), SECRETS, policy=W) as (c, _, _):
         err, t = await call(c, "reload_integration", {"entry_id": "01ABCDEFGHJKMNPQRSTVWXYZ12"})
         assert not err and "reload hue (Hue)" in t
-        for bad, expect in (("01ZZZZZZZZZZZZZZZZZZZZZZ99", "disabled"), ("01NOSUCHENTRYNOSUCHENTRY99", "No such integration entry"), ("../x", "code shown by list_integrations"), ("", "code shown")):
+        for bad, expect in (("01ZZZZZZZZZZZZZZZZZZZZZZ99", "disabled"), ("01NOSUCHENTRYNOSUCHENTRY99", "No such integration entry"), ("../x", "Use the id shown by list_integrations"), ("", "Use the id shown")):
             err, t = await call(c, "reload_integration", {"entry_id": bad})
             assert err and expect in t, (bad, t)
     assert ha.entry_reloads == ["01ABCDEFGHJKMNPQRSTVWXYZ12"]

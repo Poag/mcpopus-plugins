@@ -34,8 +34,10 @@ def _num(v: Any, what: str) -> float:
 
 
 def _card(card: Any, ctx: Context) -> dict[str, Any]:
-    if not isinstance(card, dict) or card.get("type") not in ("entities", "glance", "tile", "gauge", "thermostat", "history-graph", "markdown"):
-        raise DefinitionError("Each card needs a type: entities, glance, tile, gauge, thermostat, history-graph or markdown.")
+    if not isinstance(card, dict):
+        raise DefinitionError("Each card is an object with a type, like {\"type\": \"tile\", \"entity\": \"light.kitchen\"}.")
+    if card.get("type") not in ("entities", "glance", "tile", "gauge", "thermostat", "history-graph", "markdown"):
+        raise DefinitionError("That card type is not supported (or the card has no type). Supported: entities, glance, tile, gauge, thermostat, history-graph, markdown.")
     kind = card["type"]
     out: dict[str, Any] = {"type": kind}
     if kind in ("entities", "glance", "history-graph"):

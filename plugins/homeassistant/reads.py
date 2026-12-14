@@ -437,7 +437,7 @@ class ReadTools:
     async def find_references(self, entity_id: str) -> str:
         """Find where one visible entity is used: the automations, scripts and scenes whose stored definition names it (up to 60 are looked at). Useful before renaming or deleting something. Needs the token's user to be an administrator."""
         eid = self._entity_id(entity_id)
-        none = "No references found."
+        none = "No references found (or that entity is not visible to this connector)."
         states = await self._visible_states_guarded()
         if eid not in states:
             return none  # hidden and missing look the same

@@ -299,11 +299,11 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, UiTools, Plugin):
                 want = cfg.claude_category.casefold()
                 in_auto = sum(1 for e in states if domain_of(e) == "automation" and reg.automation_category(e).casefold() == want)
                 auto = ("could not be checked" if not reg.categories_known else
-                        ("found, " + (f"{in_auto} automation(s) in it" if in_auto else "no automation is in it yet")) if any(n.casefold() == want for n in reg.categories.values())
+                        ("exists, " + (f"{in_auto} automation(s) in it" if in_auto else "no automation is in it yet")) if any(n.casefold() == want for n in reg.categories.values())
                         else "NOT found (create it under Settings, Automations, Categories)")
-                helpers = ("could not be checked" if not reg.helper_categories_known else "found" if any(n.casefold() == want for n in reg.helper_categories.values())
+                helpers = ("could not be checked" if not reg.helper_categories_known else "exists" if any(n.casefold() == want for n in reg.helper_categories.values())
                            else "NOT found (create_helper will create it the first time it is used, or create it on the Helpers page: Settings, Devices and services, Helpers, then the Categories filter)")
-                lines.append(f"Category {tx.clean(cfg.claude_category, 80)}: for automations {auto}; for helpers {helpers}. These are two separate categories that share a name.")
+                lines.append(f"Category {tx.clean(cfg.claude_category, 80)}: automations: {auto}; helpers: {helpers}. These are two separate categories that share a name.")
         legacy = sorted(k for k in (cfg.model_extra or {}) if k in LEGACY_SETTINGS)
         if legacy:
             lines.append(f"Old settings are still stored and are no longer used: {', '.join(legacy)}. They were replaced by claude_prefix and claude_category (design section 5b); where they agreed, their values were carried over. "
@@ -313,7 +313,7 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, UiTools, Plugin):
             lines.append(f"allow_own_helpers is on: Claude may switch on, off and toggle input_boolean.{cfg.claude_prefix}* helpers ({mine} exist now) without listing them"
                          + ("" if self._own_services() else ", but the input_boolean domain is in domain_denylist, so this has no effect") + ". Only if the owner ticked call_service (or save_automation) under Policy.")
         lines.append("Helpers Claude may create: "
-                     + (f"input_boolean helpers named input_boolean.{cfg.claude_prefix}<name>, in the category {tx.clean(cfg.claude_category, 80)}. Only if the owner ticked create_helper under Policy, and the token's user is an administrator."
+                     + (f"helpers of any kind (input_boolean, input_number, input_text, input_select, input_datetime, input_button, counter, timer) named <kind>.{cfg.claude_prefix}<name>, in the category {tx.clean(cfg.claude_category, 80)}. Only if the owner ticked create_helper under Policy, and the token's user is an administrator."
                         if cfg.claude_category else "none (the claude_category setting is empty)."))
         if cfg.entity_allowlist:
             lines.append("Allow list note: entity_allowlist is the READ filter. Because it is set, every entity that does not match it is hidden, including the ones an automation would watch; "

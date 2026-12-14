@@ -169,7 +169,7 @@ class AdminTools:
         """Reload one integration entry (its id is shown by list_integrations), the way the Reload button does. Use it to restart a stuck integration without restarting Home Assistant. It cannot add, remove or reconfigure an integration. Needs the token's user to be an administrator."""
         eid = str(entry_id or "").strip()
         if not re.fullmatch(r"[A-Za-z0-9]{10,40}", eid):
-            raise ToolError("entry_id is the code shown by list_integrations.")
+            raise ToolError("entry_id is not valid. Use the id shown by list_integrations.")
         entries = await self._guard(self.ha.ws_result({"type": "config_entries/get"}, admin=True))
         match = next((e for e in entries if isinstance(e, dict) and e.get("entry_id") == eid), None) if isinstance(entries, list) else None
         if match is None:

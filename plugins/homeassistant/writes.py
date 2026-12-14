@@ -218,7 +218,7 @@ class WriteTools:
         name = str(name or "").strip()
         prefix = self.ctx.config.claude_prefix
         if not name.lower().startswith(prefix) or len(name) > 60 or len(name) <= len(prefix) or re.search(r"[\x00-\x1f\x7f]", name) or "{{" in name or "{%" in name:
-            raise ToolError(f"A {what}'s name must start with {prefix} (so it is clearly Claude's), have something after it, be at most 60 characters, and have no control characters or templates.")
+            raise ToolError(f"{'An' if what[0] in 'aeiou' else 'A'} {what}'s name must start with {prefix} (so it is clearly Claude's), have something after it, be at most 60 characters, and have no control characters or templates.")
         return name
 
     def _label_name(self, name: str) -> str:

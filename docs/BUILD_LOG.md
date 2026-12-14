@@ -48,6 +48,29 @@ A plugin for a Gitea server, built the way dockhand was: one tool per API operat
 
 Everything against a real Gitea (design section 11 has the first-run checklist); whether the tier rules suit the owner (read `get_tool_manifest` before ticking); behaviour on a released Gitea older than the development branch.
 
+## 2026-12-14: homeassistant 0.15.1 (dev: first live run of 0.12 to 0.15, and six wording fixes)
+
+Alex ran the live checklists 10l to 10o against the real Home Assistant (2026.12.2, plugin 0.15.0) from a fresh chat. Every step passed: eight helper kinds created and deleted, `delete_helper` removed the old test helper and refused his own, zones, events, `find_references`, an integration reload (Google Translate TTS, back to `loaded`), area, floor and zone create, rename and delete, dashboard create, update and refusals, entity rename and move, and nothing was left behind. One check could not be made live: he has no floors, so the floor-delete refusal is covered only by the fake.
+
+### Fixed (wording only; no behaviour change)
+
+- `status` said Claude's helpers are `input_boolean` ones; it now says helpers of any kind (all eight are named).
+- `status` category line read "for automations found, 2 automation(s) in it; for helpers found."; it is now "automations: exists, 2 automation(s) in it; helpers: exists."
+- "A area's name" is now "An area's name" (the article follows the word).
+- An unsupported dashboard card type was refused with "Each card needs a type"; it now says "That card type is not supported (or the card has no type)", with the list.
+- `find_references` for a hidden entity answered "No references found.", which looks like "nothing uses it". It now says "(or that entity is not visible to this connector)", and the answer is identical for a missing entity, so nothing is revealed.
+- A malformed integration id is now "entry_id is not valid. Use the id shown by list_integrations."
+
+### Noted, not changed
+
+- `input_boolean.claude_doorbell_chime` was created by the plugin, so it is in the Claude category and `delete_helper`, `set_entity_name` and `set_entity_area` treat it as Claude's. That is by design.
+- The live check of `delete_dashboard` used `energy-use`, which does not exist (the real address is `dashboard-energyuse`); the refusal for a real owner dashboard is covered by `lovelace` and `map` in the same run and by the fake.
+- Several integrations show `not_loaded` in Alex's home; that is Home Assistant's state, not the plugin's.
+
+### Verified
+
+The Home Assistant suite (331) passes with the new wording.
+
 ## 2026-12-13: homeassistant 0.15.0 (dev: dashboards, and renaming Claude's own entities)
 
 Last release of the second breadth plan (design 9g), on `dev`.

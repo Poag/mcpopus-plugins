@@ -89,7 +89,7 @@ def card(**kw):
     ({"title": "{{ 1 }}"}, "title is"), ({"views": []}, "one to 5 views"), ({"views": [VIEW] * 6}, "one to 5 views"), ({"views": [{"title": "V", "cards": []}]}, "one to 20 cards"),
     ({"views": [{"title": "V", "cards": [{"type": "entities", "entities": ["light.kitchen"]}] * 21}]}, "one to 20 cards"), ({"views": [{"title": "V", "colour": "red", "cards": [{"type": "tile", "entity": "light.kitchen"}]}]}, "only title, path and cards"),
     ({"views": [{"title": "V", "path": "Bad Path", "cards": [{"type": "tile", "entity": "light.kitchen"}]}]}, "path is"),
-    ({"views": [card(type="custom:evil-card", entity="light.kitchen")]}, "Each card needs a type"), ({"views": [card(type="tile", entity="light.kitchen", tap_action={"action": "call-service"})]}, "does not support 'tap_action'"),
+    ({"views": [card(type="custom:evil-card", entity="light.kitchen")]}, "card type is not supported"), ({"views": [card(type="tile", entity="light.kitchen", tap_action={"action": "call-service"})]}, "does not support 'tap_action'"),
     ({"views": [card(type="markdown", content="hi {{ states('lock.front_door') }}")]}, "templates"), ({"views": [card(type="markdown", content="")]}, "content must be text"),
     ({"views": [card(type="entities", entities=["lock.front_door"])]}, "domain_denylist"), ({"views": [card(type="tile", entity="light.nothing")]}, "does not exist"),
     ({"views": [card(type="entities", entities=[])]}, "needs one to ten entity ids"), ({"views": [card(type="gauge", entity="sensor.kitchen_temperature", min=10, max=5)]}, "min must be below max"),
