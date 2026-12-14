@@ -48,6 +48,20 @@ A plugin for a Gitea server, built the way dockhand was: one tool per API operat
 
 Everything against a real Gitea (design section 11 has the first-run checklist); whether the tier rules suit the owner (read `get_tool_manifest` before ticking); behaviour on a released Gitea older than the development branch.
 
+## 2026-12-14: homeassistant 0.15.2 (dev: clearer status and run_script wording; second live run)
+
+The second live run (0.15.1) passed every wording and protection check (steps 1 to 11, 16 and 20): the new wording shows, his dashboards, areas, helpers and labels were refused as designed, and nothing was left behind. Step 14 (a saved script refused after `allow_own_helpers` is turned off) did not refuse: his `write_entity_allowlist` has a wildcard that also covers `input_boolean.claude_*`, so the helper stayed allowed. That is the lists working as written, not a fault, so the run-time re-check is still untested live; it needs the wildcard narrowed first (see the revised section C in the next test prompt).
+
+### Changed (wording only)
+
+- `status` now shows the write patterns and allowed services themselves (up to 20 of each), not only their counts, so a wildcard is visible at once. (The same list was already shown by `list_services`.)
+- `run_script` says "script state before/after", and that these are the script's own state, not the entities it changes.
+- `bulk_control` says "Made 1 call." for one call.
+
+### Verified
+
+Three new assertions in the existing tests and one new test; the Home Assistant suite passes.
+
 ## 2026-12-14: homeassistant 0.15.1 (dev: first live run of 0.12 to 0.15, and six wording fixes)
 
 Alex ran the live checklists 10l to 10o against the real Home Assistant (2026.12.2, plugin 0.15.0) from a fresh chat. Every step passed: eight helper kinds created and deleted, `delete_helper` removed the old test helper and refused his own, zones, events, `find_references`, an integration reload (Google Translate TTS, back to `loaded`), area, floor and zone create, rename and delete, dashboard create, update and refusals, entity rename and move, and nothing was left behind. One check could not be made live: he has no floors, so the floor-delete refusal is covered only by the fake.

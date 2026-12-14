@@ -63,3 +63,12 @@ async def test_a_script_with_templates_says_so_but_a_hidden_one_says_nothing_mor
         assert "contains templates" in (await call(c, "get_script_definition", {"entity_id": "script.templated"}))[1]
         for e in ("script.locky", "script.missing"):
             assert (await call(c, "get_script_definition", {"entity_id": e}))[1] == "No definition available."
+
+
+async def test_status_shows_the_write_patterns_and_services_so_a_wildcard_is_visible(ha, tmp_path):
+    cfg = values(ha, allowed_services=["light.turn_on", "light.turn_off"], write_entity_allowlist=["input_boolean.claude_*", "light.kitchen"])
+    async with running_plugin(tmp_path, HOME, cfg, SECRETS) as (c, _, _):
+        err, t = await call(c, "status")
+        assert not err and "Write patterns (write_entity_allowlist): input_boolean.claude_*, light.kitchen. Allowed services: light.turn_on, light.turn_off." in t
+    async with running_plugin(tmp_path / "b", HOME, values(ha), SECRETS) as (c, _, _):
+        assert "Write patterns (write_entity_allowlist): none. Allowed services: none." in (await call(c, "status"))[1]

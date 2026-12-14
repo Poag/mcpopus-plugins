@@ -126,7 +126,7 @@ class WriteTools:
         after = await self._guard(self.ha.state(eid))
         self.ctx.logger.info("script run: %s", eid)
         self._count("service_calls")
-        return "\n".join([f"Ran {eid}.", f"before: {self._brief(before) if before else 'unknown'}", f"after: {self._brief(after) if after else 'unknown'}",
+        return "\n".join([f"Ran {eid}.", f"script state before: {self._brief(before) if before else 'unknown'}", f"script state after: {self._brief(after) if after else 'unknown'} (the script itself, not what it changes: its actions follow, check the entities with get_entity)",
                           "A script's actions can take a moment; check with get_entity or the logbook."])
 
     # --------------------------------------------------------------------- scenes
@@ -210,7 +210,7 @@ class WriteTools:
             self.ctx.logger.info("service called: %s.%s on %s", d, sv, eid)
             self._count("service_calls")
             lines.append(f"{n}. {d}.{sv} on {eid}: {self._brief(before)} -> {self._brief(after) if after else 'unknown'}")
-        return "\n".join([f"Made {len(lines)} calls.", *lines])
+        return "\n".join([f"Made {len(lines)} call{'' if len(lines) == 1 else 's'}.", *lines])
 
     # ---------------------------------------------------------------------- labels
     def _prefixed_name(self, name: str, what: str) -> str:

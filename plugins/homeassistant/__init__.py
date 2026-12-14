@@ -285,6 +285,9 @@ class HomeAssistantPlugin(ReadTools, WriteTools, AdminTools, UiTools, Plugin):
             f"(settings allowed_services and write_entity_allowlist; the write list is separate from the allow list above and hides nothing); {changeable} visible entity(ies) match those patterns"
             + (" (none: nothing can be changed)." if not cfg.write_entity_allowlist or not cfg.allowed_services else ".")
             + " It is only available if the owner ticked it under Policy.",
+            f"Write patterns (write_entity_allowlist): {', '.join(tx.clean(p, 80) for p in cfg.write_entity_allowlist[:20]) or 'none'}"
+            + (f" and {len(cfg.write_entity_allowlist) - 20} more" if len(cfg.write_entity_allowlist) > 20 else "") + f". Allowed services: {', '.join(tx.clean(p, 80) for p in cfg.allowed_services[:20]) or 'none'}"
+            + (f" and {len(cfg.allowed_services) - 20} more" if len(cfg.allowed_services) > 20 else "") + ".",
             f"Automation definition tools need the token's user to be an administrator; ids Claude may create or change start with {cfg.claude_prefix}.",
             "Automations Claude may trigger or switch: " + (f"category {tx.clean(cfg.claude_category, 80)}" if cfg.claude_category else "no category set (claude_category is empty)")
             + (f" plus {len(cfg.write_entity_allowlist)} write pattern(s)" if cfg.write_entity_allowlist else "") + ". Only if the owner ticked the automation tools under Policy.",
