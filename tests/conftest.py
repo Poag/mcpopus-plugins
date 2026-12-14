@@ -81,7 +81,7 @@ def mark_requirements_installed(packages, name: str, requirements: list[str]) ->
 
 
 @contextlib.asynccontextmanager
-async def running_plugin(tmp_path: Path, name: str, values: dict, secrets: dict | None = None, policy=None, plugins_dir: Path = PLUGINS):
+async def running_plugin(tmp_path: Path, name: str, values: dict, secrets: dict | None = None, policy=None, plugins_dir: Path = PLUGINS, public_url_for=None):
     """Load a plugin with the real mcpopus manager and yield (MCP client, LoadedPlugin, audit path)."""
     from mcpopus.audit import AuditLog
     from mcpopus.crypto import SecretBox, generate_key
@@ -108,6 +108,8 @@ async def running_plugin(tmp_path: Path, name: str, values: dict, secrets: dict 
         extra["packages"] = packages
     except ImportError:
         pass
+    if public_url_for is not None:  # hosts from 1.1.0 give plugins upload links
+        extra["public_url_for"] = public_url_for
     mgr = PluginManager(plugins_dir, tmp_path / "data", configs, audit, **extra)
     mgr.stats = stats
     mgr.discover()

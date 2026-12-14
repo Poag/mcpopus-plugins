@@ -92,14 +92,14 @@ async def test_by_default_only_read_tools_are_served(gt, tmp_path):
         assert {"get_server_info", "get_tool_manifest", "get_runtime_stats", "self_check", "check_api_drift"} <= names
         err, t = await call(c, "issue_create_issue", {"owner": "acme", "repo": "web", "title": "x"})
         assert err and "Unknown tool" in t
-        assert len(lp.declared) == 563 + 5
+        assert len(lp.declared) == 563 + 6
     assert gt.seen == []
 
 
 async def test_all_tools_can_be_enabled_and_have_schemas(gt, tmp_path):
     async with running_plugin(tmp_path, GT, values(gt), SECRETS, policy=all_tools()) as (c, _, _):
         tools = (await c.list_tools()).tools
-        assert len(tools) == 563 + 5
+        assert len(tools) == 563 + 5  # create_upload_link is write tier, and only the operations are ticked here
         by = {t.name: t for t in tools}
         sch = by["issue_create_issue"].input_schema
         assert set(sch["required"]) == {"owner", "repo", "title"} and "request body field" in sch["properties"]["title"]["description"]
@@ -332,9 +332,9 @@ async def test_helper_tools(gt, tmp_path):
         assert not err and d["returned"] == len(d["tools"]) <= 300 and {"name": "repo_delete", "tier": "admin", "method": "DELETE", "path": "/repos/{owner}/{repo}", "tag": "repository"} in d["tools"]
         assert all(r["tier"] == "admin" for r in d["tools"])
         d = json.loads((await call(c, "get_tool_manifest", {"limit": 2, "offset": 1}))[1])
-        assert d["matching"] == 568 and d["returned"] == 2 and d["offset"] == 1
+        assert d["matching"] == 569 and d["returned"] == 2 and d["offset"] == 1
         d = json.loads((await call(c, "get_tool_manifest", {"tag": "meta"}))[1])
-        assert d["matching"] == 5
+        assert d["matching"] == 6
         err, t = await call(c, "get_runtime_stats")
         assert json.loads(t)["requests"] >= 2
         err, t = await call(c, "check_api_drift")
@@ -358,3 +358,40 @@ async def test_self_check_without_a_token_or_document_and_when_unreachable(gt, t
     async with running_plugin(tmp_path / "c", GT, {"base_url": "http://127.0.0.1:1", "timeout_seconds": 3}, SECRETS) as (c, _, _):
         d = json.loads((await call(c, "self_check"))[1])
         assert d["reachable"] is False and "base_url" in d["problem"]
+
+
+# ------------------------------------------------------------------- upload links
+async def test_upload_link_commits_a_new_file_and_guards_existing_ones(gt, tmp_path):
+    pytest.importorskip("mcpopus.uploads")
+    path = "/api/v1/repos/claude/Claude/contents/Tech/a b.pdf"
+    async with running_plugin(tmp_path, GT, values(gt, allowed_owners=["claude"]), SECRETS, policy=everything("create_upload_link"),
+                              public_url_for=lambda n: f"https://mcp.example.com/{n}") as (c, lp, mgr):
+        args = {"owner": "claude", "repo": "Claude", "path": "Tech/a b.pdf"}
+        err, text = await call(c, "create_upload_link", args)
+        assert not err, text
+        assert json.loads(text)["url"].startswith("https://mcp.example.com/gitea/upload/")
+        ticket = mgr.uploads.take(GT, json.loads(text)["url"].rsplit("/", 1)[1])
+        gt.overrides[("GET", path)] = lambda s, r=js({"message": "not found"}, 404): r
+        gt.overrides[("POST", path)] = lambda s, r=js({}, 201): r
+        out = await lp.plugin.receive_upload(ticket.payload, b"\x00\xffpdf")
+        assert out == {"destination": "claude/Claude/Tech/a b.pdf", "size": 5, "replaced": False}
+        assert base64.b64decode(gt.seen[-1].json()["content"]) == b"\x00\xffpdf" and "a%20b.pdf" in gt.seen[-1].raw
+
+        from mcpopus.plugin import ToolError
+
+        gt.overrides[("GET", path)] = lambda s, r=js({"type": "file", "sha": "abc"}): r
+        with pytest.raises(ToolError, match="already exists"):
+            await lp.plugin.receive_upload(ticket.payload, b"x")
+        assert gt.seen[-1].method == "GET"
+        gt.overrides[("PUT", path)] = lambda s, r=js({}, 200): r
+        out = await lp.plugin.receive_upload(ticket.payload | {"overwrite": True}, b"x")
+        assert out["replaced"] and gt.seen[-1].method == "PUT" and gt.seen[-1].json()["sha"] == "abc"
+
+        for bad in ({**args, "owner": "other"}, {**args, "path": "../x"}, {**args, "path": "/x"}, {**args, "repo": ".."}):
+            err, _ = await call(c, "create_upload_link", bad)
+            assert err
+
+
+async def test_upload_link_is_not_served_until_ticked(gt, tmp_path):
+    async with running_plugin(tmp_path, GT, values(gt), SECRETS) as (c, _, _):
+        assert "create_upload_link" not in {t.name for t in (await c.list_tools()).tools}
