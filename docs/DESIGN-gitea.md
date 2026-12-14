@@ -1,6 +1,6 @@
 # Design: the gitea plugin
 
-Status: built, tested against a fake Gitea only (section 10). Version 0.1.1.
+Status: built, tested against a fake Gitea only (section 10). Version 0.2.0 (adds create_upload_link, see the README).
 
 ## 1. Purpose
 
